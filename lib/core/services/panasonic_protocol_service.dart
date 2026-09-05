@@ -21,39 +21,88 @@ class PanasonicProtocolService {
         port,
         timeout: const Duration(seconds: 2),
       );
+
+      final buffer = StringBuffer();
       final lines = <String>[];
-      final completer = Completer<void>();
+      Completer<void>? lineAvailable;
+
+      void pumpLines() {
+        var text = buffer.toString();
+        var index = text.indexOf('\r');
+        while (index >= 0) {
+          lines.add(text.substring(0, index).trim());
+          text = text.substring(index + 1);
+          index = text.indexOf('\r');
+        }
+        buffer
+          ..clear()
+          ..write(text);
+        if (lines.isNotEmpty &&
+            lineAvailable != null &&
+            !lineAvailable!.isCompleted) {
+          lineAvailable!.complete();
+        }
+      }
+
+      Future<String> readLine(Duration timeout) async {
+        pumpLines();
+        if (lines.isEmpty) {
+          lineAvailable = Completer<void>();
+          await Future.any([
+            lineAvailable!.future,
+            Future<void>.delayed(timeout),
+          ]);
+          lineAvailable = null;
+        }
+        return lines.isEmpty ? '' : lines.removeAt(0);
+      }
+
       socket.listen(
         (data) {
-          lines.add(utf8.decode(data, allowMalformed: true));
-          if (!completer.isCompleted && lines.join().contains('\r'))
-            completer.complete();
+          buffer.write(utf8.decode(data, allowMalformed: true));
+          pumpLines();
         },
         onDone: () {
-          if (!completer.isCompleted) completer.complete();
+          if (lineAvailable != null && !lineAvailable!.isCompleted) {
+            lineAvailable!.complete();
+          }
         },
       );
-      await Future.any([
-        completer.future,
-        Future<void>.delayed(const Duration(seconds: 2)),
-      ]);
-      final greeting = lines.join();
-      var prefix = '%1';
+
+      final greeting = await readLine(const Duration(seconds: 2));
+      if (greeting.isEmpty) return 'N/A (PJLink timeout)';
+
+      var command = '%1ERST?\r';
       if (greeting.startsWith('PJLINK 1')) {
-        final token = greeting.split(' ')[2].trim();
+        final parts = greeting.split(RegExp(r'\s+'));
+        if (parts.length < 3) return 'N/A (PJLink bad greeting)';
+        final token = parts[2].trim();
         final digest = md5.convert(utf8.encode(password + token)).toString();
-        prefix = digest;
+        command = '$digest%1ERST?\r';
       }
-      socket.write('$prefix%1ERST?\r');
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-      final response = lines
-          .join()
-          .split('\r')
-          .lastWhere((e) => e.isNotEmpty, orElse: () => '');
+
+      socket.write(command);
+      await socket.flush();
+
+      var response = '';
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (DateTime.now().isBefore(deadline)) {
+        final remaining = deadline.difference(DateTime.now());
+        final line = await readLine(remaining);
+        if (line.isEmpty) break;
+        if (line.startsWith('%1ERST=') || line.startsWith('PJLINK ERRA')) {
+          response = line;
+          break;
+        }
+        response = line;
+      }
+
       if (response.isEmpty) return 'N/A (PJLink timeout)';
+      if (response.startsWith('PJLINK ERRA')) return 'N/A (PJLink auth failed)';
       final match = RegExp(r'ERST=([0-9A-Fa-f]+)').firstMatch(response);
       if (match == null) return response;
-      return 'PJLink ${_decodePjlinkErrors(match.group(1)!)}';
+      final decoded = _decodePjlinkErrors(match.group(1)!);
+      return decoded == 'NO ERRORS' ? decoded : 'PJLink $decoded';
     } catch (_) {
       return 'N/A (PJLink unavailable)';
     } finally {
@@ -62,20 +111,20 @@ class PanasonicProtocolService {
   }
 
   String _decodePjlinkErrors(String mask) {
-    final normalized = mask.padLeft(6, '0');
+    final normalized = mask.trim().padRight(6, '0').substring(0, 6);
     final labels = ['fan', 'lamp', 'temperature', 'cover', 'filter', 'other'];
     final parts = <String>[];
-    for (
-      var i = 0;
-      i + 1 < normalized.length && i ~/ 2 < labels.length;
-      i += 2
-    ) {
-      final value =
-          int.tryParse(normalized.substring(i, i + 2), radix: 16) ?? 0;
-      if (value != 0)
-        parts.add('${labels[i ~/ 2]}=0x${value.toRadixString(16)}');
+    for (var i = 0; i < normalized.length && i < labels.length; i += 1) {
+      final value = normalized[i];
+      if (value == '1') {
+        parts.add('${labels[i]} warning');
+      } else if (value == '2') {
+        parts.add('${labels[i]} error');
+      } else if (value != '0') {
+        parts.add('${labels[i]}=$value');
+      }
     }
-    return parts.isEmpty ? 'no errors' : parts.join(', ');
+    return parts.isEmpty ? 'NO ERRORS' : parts.join(', ');
   }
 
   /// Executes the Panasonic four-lamp startup flow, including the reset
@@ -130,7 +179,7 @@ class PanasonicProtocolService {
         'LPM:0',
       );
       progress('Ответ LPM:0: $selected');
-      if (selected == null || selected.startsWith('ER')) {
+      if (selected.startsWith('ER')) {
         if (servicePassword.isEmpty) {
           throw StateError('Требуется сервисный пароль для режима QUAD');
         }
@@ -224,11 +273,19 @@ class PanasonicProtocolService {
   String _osdSelected(String html) {
     final rows = html
         .split(RegExp(r'<br\s*/?>', caseSensitive: false))
-        .where((row) => RegExp(r"class=[\"']style40[\"']", caseSensitive: false).hasMatch(row))
+        .where(
+          (row) => RegExp(
+            "class=['\\\"]style40['\\\"]",
+            caseSensitive: false,
+          ).hasMatch(row),
+        )
         .map(_osdText)
         .where((row) => row.isNotEmpty);
     if (rows.isNotEmpty) return rows.first;
-    final match = RegExp(r"<font[^>]*class=[\"']style(?:07|40)[\"'][^>]*>([\s\S]*?)</font>", caseSensitive: false).firstMatch(html);
+    final match = RegExp(
+      "<font[^>]*class=['\\\"]style(?:07|40)['\\\"][^>]*>([\\s\\S]*?)</font>",
+      caseSensitive: false,
+    ).firstMatch(html);
     return match == null ? '' : _osdText(match.group(1)!);
   }
 

@@ -24,7 +24,13 @@ class StatusBar extends ConsumerWidget {
         .where((n) => n.connectionStatus == ConnectionStatus.offline)
         .length;
     final warnings = nodes
-        .where((n) => n.errors != 'NO ERRORS' && n.errors != '-')
+        .where(
+          (n) =>
+              n.errors != 'NO ERRORS' &&
+              n.errors != '-' &&
+              !n.errors.startsWith('N/A') &&
+              !n.errors.startsWith('UNAVAILABLE'),
+        )
         .length;
 
     return Container(

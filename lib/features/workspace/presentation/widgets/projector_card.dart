@@ -260,7 +260,9 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
                                   ),
                                   const SizedBox(width: 4),
                                   if (node.errors != 'NO ERRORS' &&
-                                      node.errors != '-')
+                                      node.errors != '-' &&
+                                      !node.errors.startsWith('N/A') &&
+                                      !node.errors.startsWith('UNAVAILABLE'))
                                     const Icon(
                                       Icons.warning_amber_rounded,
                                       size: 14,
