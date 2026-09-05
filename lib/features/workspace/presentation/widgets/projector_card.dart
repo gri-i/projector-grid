@@ -57,6 +57,28 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
     action();
   }
 
+  Widget _lampDots(ProjectorNode node) {
+    final active = node.activeLamps;
+    return SizedBox(
+      height: 14,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: List.generate(4, (index) {
+          final isOn = active >= 0 && index < active;
+          return Container(
+            width: 8,
+            height: 8,
+            margin: const EdgeInsets.symmetric(horizontal: 3),
+            decoration: BoxDecoration(
+              color: isOn ? Colors.amber : Colors.grey.shade600,
+              shape: BoxShape.circle,
+            ),
+          );
+        }),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final node = widget.node;
@@ -289,7 +311,15 @@ class _ProjectorCardState extends ConsumerState<ProjectorCard> {
                               ),
                           ],
                         ),
-                        const Spacer(),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: _lampDots(node),
+                            ),
+                          ),
+                        ),
                         // Content area
                         Padding(
                           padding: const EdgeInsets.symmetric(

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+
 import '../../../../core/services/app_config_dir.dart';
 import '../../domain/custom_command.dart';
 import '../providers/custom_commands_provider.dart';
@@ -239,6 +240,40 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     }
   }
 
+  Future<void> _igniteFourLamps() async {
+    final controller = TextEditingController();
+    final servicePassword = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Start four-lamp mode'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Service password',
+            helperText: 'Used only for this operation and not saved',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Start'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (servicePassword == null || !mounted) return;
+    await ref
+        .read(workspaceProvider.notifier)
+        .igniteSelected(servicePassword: servicePassword);
+  }
+
   // ── Widget helpers ────────────────────────────────────────────────────────
 
   /// Builds a group-level header — primary color, uppercase, with a line.
@@ -411,6 +446,15 @@ class _ControlBarState extends ConsumerState<ControlBar> {
                         'POF',
                         enabled: hasSelection,
                       ),
+                      const SizedBox(height: _spacingSm),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: hasSelection ? _igniteFourLamps : null,
+                          icon: const Icon(Icons.lightbulb_outline),
+                          label: const Text('Start 4 lamps / finish reset'),
+                        ),
+                      ),
                       const SizedBox(height: _spacingMd),
 
                       // Shutter
@@ -526,8 +570,7 @@ class _ControlBarState extends ConsumerState<ControlBar> {
                                 ),
                                 const SizedBox(width: _spacingXs),
                                 _SvgBtn(
-                                  assetPath:
-                                      'assets/icons/lens_shift/right_normal.svg',
+                                  assetPath: 'assets/icons/lens_shift/right_normal.svg',
                                   onPressed: hasSelection
                                       ? () => _throttledSend('VXX:LNSI2=+00100')
                                       : null,
@@ -951,9 +994,8 @@ class _CustomCommandTile extends StatelessWidget {
             child: Icon(
               Icons.drag_handle,
               size: 18,
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+              color: Theme.of(context).colorScheme.onSurfaceVariant
+                  .withValues(alpha: 0.5),
             ),
           ),
           const SizedBox(width: 8),

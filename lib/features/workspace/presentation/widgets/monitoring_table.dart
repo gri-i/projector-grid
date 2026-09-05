@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../providers/workspace_provider.dart';
 import '../../domain/projector_node.dart';
 
@@ -32,6 +33,7 @@ class _MonitoringTableState extends ConsumerState<MonitoringTable> {
     'Serial Number',
     'IP Address',
     'Power',
+    'Lamps',
     'Shutter',
     'Input',
     'Signal',
@@ -48,8 +50,9 @@ class _MonitoringTableState extends ConsumerState<MonitoringTable> {
     160, // Serial Number
     130, // IP Address
     130, // Power
+    100, // Lamps
     110, // Shutter
-    90,  // Input
+    90, // Input
     140, // Signal
     110, // Runtime
     130, // Intake Temp
@@ -186,22 +189,24 @@ class _MonitoringTableState extends ConsumerState<MonitoringTable> {
             b.powerStatus == PowerStatus.on ? 0 : 1,
           );
         case 5:
+          cmp = a.activeLamps.compareTo(b.activeLamps);
+        case 6:
           cmp = (a.shutterStatus == ShutterStatus.open ? 0 : 1).compareTo(
             b.shutterStatus == ShutterStatus.open ? 0 : 1,
           );
-        case 6:
-          cmp = a.input.compareTo(b.input);
         case 7:
-          cmp = a.signal.compareTo(b.signal);
+          cmp = a.input.compareTo(b.input);
         case 8:
-          cmp = a.runtime.compareTo(b.runtime);
+          cmp = a.signal.compareTo(b.signal);
         case 9:
-          cmp = a.intakeTemp.compareTo(b.intakeTemp);
+          cmp = a.runtime.compareTo(b.runtime);
         case 10:
-          cmp = a.exhaustTemp.compareTo(b.exhaustTemp);
+          cmp = a.intakeTemp.compareTo(b.intakeTemp);
         case 11:
-          cmp = a.acVoltage.compareTo(b.acVoltage);
+          cmp = a.exhaustTemp.compareTo(b.exhaustTemp);
         case 12:
+          cmp = a.acVoltage.compareTo(b.acVoltage);
+        case 13:
           cmp = a.errors.compareTo(b.errors);
         default:
           cmp = compareIp(a.ipAddress, b.ipAddress);
@@ -235,14 +240,19 @@ class _MonitoringTableState extends ConsumerState<MonitoringTable> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        isOnline || isUnprotected ? _iconOnline : (isUnauth ? _iconWarning : _iconOffline),
+        isOnline || isUnprotected
+            ? _iconOnline
+            : (isUnauth ? _iconWarning : _iconOffline),
         _gap6,
         Flexible(
           child: Text(
-            isOnline ? 'Online'
-              : isUnprotected ? 'Online'
-              : isUnauth ? 'Auth Error'
-              : 'Offline',
+            isOnline
+                ? 'Online'
+                : isUnprotected
+                ? 'Online'
+                : isUnauth
+                ? 'Auth Error'
+                : 'Offline',
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -260,10 +270,7 @@ class _MonitoringTableState extends ConsumerState<MonitoringTable> {
         on ? _iconPowerOn : _iconPowerOff,
         _gap4,
         Flexible(
-          child: Text(
-            on ? 'ON' : 'STANDBY',
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: Text(on ? 'ON' : 'STANDBY', overflow: TextOverflow.ellipsis),
         ),
       ],
     );
@@ -282,6 +289,22 @@ class _MonitoringTableState extends ConsumerState<MonitoringTable> {
             overflow: TextOverflow.ellipsis,
           ),
         ),
+      ],
+    );
+  }
+
+  static Widget _lampsCell(ProjectorNode node) {
+    final count = node.activeLamps;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.lightbulb_outline,
+          size: 16,
+          color: count > 0 ? Colors.amber : Colors.grey,
+        ),
+        _gap4,
+        Text(count < 0 ? '— / 4' : '$count / 4'),
       ],
     );
   }
@@ -360,38 +383,40 @@ class _MonitoringTableState extends ConsumerState<MonitoringTable> {
             ),
             _cell(3, Text(node.ipAddress), widths),
             _cell(4, _powerCell(node), widths),
-            _cell(5, _shutterCell(node), widths),
-            _cell(6, Text(node.input, overflow: TextOverflow.ellipsis), widths),
+            _cell(5, _lampsCell(node), widths),
+            _cell(6, _shutterCell(node), widths),
+            _cell(7, Text(node.input, overflow: TextOverflow.ellipsis), widths),
             _cell(
-              7,
+              8,
               Text(node.signal, overflow: TextOverflow.ellipsis),
               widths,
             ),
             _cell(
-              8,
+              9,
               Text(node.runtime, overflow: TextOverflow.ellipsis),
               widths,
             ),
             _cell(
-              9,
+              10,
               Text(node.intakeTemp, overflow: TextOverflow.ellipsis),
               widths,
             ),
             _cell(
-              10,
+              11,
               Text(node.exhaustTemp, overflow: TextOverflow.ellipsis),
               widths,
             ),
             _cell(
-              11,
+              12,
               Text(node.acVoltage, overflow: TextOverflow.ellipsis),
               widths,
             ),
             _cell(
-              12,
+              13,
               Text(node.errors, overflow: TextOverflow.ellipsis),
               widths,
             ),
+            _cell(13, _lampsCell(node), widths),
           ],
         ),
       ),

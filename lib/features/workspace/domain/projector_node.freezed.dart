@@ -14,7 +14,8 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ProjectorNode {
 
- String get id; String get name; String get ipAddress; int get port; String get login; String get password; double get x; double get y; PowerStatus get powerStatus; ShutterStatus get shutterStatus; ConnectionStatus get connectionStatus; String get serialNumber; String get runtime; String get intakeTemp; String get exhaustTemp; String get acVoltage; String get errors; String get input; String get signal; String? get groupId;
+ String get id; String get name; String get ipAddress; int get port; String get login; String get password; double get x; double get y; PowerStatus get powerStatus; ShutterStatus get shutterStatus; ConnectionStatus get connectionStatus; String get serialNumber; String get runtime; String get intakeTemp; String get exhaustTemp; String get acVoltage; String get errors; String get input; String get signal;/// Number of currently operating lamps; -1 means telemetry is unknown.
+ int get activeLamps; String? get groupId;
 /// Create a copy of ProjectorNode
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -25,16 +26,16 @@ $ProjectorNodeCopyWith<ProjectorNode> get copyWith => _$ProjectorNodeCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProjectorNode&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.ipAddress, ipAddress) || other.ipAddress == ipAddress)&&(identical(other.port, port) || other.port == port)&&(identical(other.login, login) || other.login == login)&&(identical(other.password, password) || other.password == password)&&(identical(other.x, x) || other.x == x)&&(identical(other.y, y) || other.y == y)&&(identical(other.powerStatus, powerStatus) || other.powerStatus == powerStatus)&&(identical(other.shutterStatus, shutterStatus) || other.shutterStatus == shutterStatus)&&(identical(other.connectionStatus, connectionStatus) || other.connectionStatus == connectionStatus)&&(identical(other.serialNumber, serialNumber) || other.serialNumber == serialNumber)&&(identical(other.runtime, runtime) || other.runtime == runtime)&&(identical(other.intakeTemp, intakeTemp) || other.intakeTemp == intakeTemp)&&(identical(other.exhaustTemp, exhaustTemp) || other.exhaustTemp == exhaustTemp)&&(identical(other.acVoltage, acVoltage) || other.acVoltage == acVoltage)&&(identical(other.errors, errors) || other.errors == errors)&&(identical(other.input, input) || other.input == input)&&(identical(other.signal, signal) || other.signal == signal)&&(identical(other.groupId, groupId) || other.groupId == groupId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProjectorNode&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.ipAddress, ipAddress) || other.ipAddress == ipAddress)&&(identical(other.port, port) || other.port == port)&&(identical(other.login, login) || other.login == login)&&(identical(other.password, password) || other.password == password)&&(identical(other.x, x) || other.x == x)&&(identical(other.y, y) || other.y == y)&&(identical(other.powerStatus, powerStatus) || other.powerStatus == powerStatus)&&(identical(other.shutterStatus, shutterStatus) || other.shutterStatus == shutterStatus)&&(identical(other.connectionStatus, connectionStatus) || other.connectionStatus == connectionStatus)&&(identical(other.serialNumber, serialNumber) || other.serialNumber == serialNumber)&&(identical(other.runtime, runtime) || other.runtime == runtime)&&(identical(other.intakeTemp, intakeTemp) || other.intakeTemp == intakeTemp)&&(identical(other.exhaustTemp, exhaustTemp) || other.exhaustTemp == exhaustTemp)&&(identical(other.acVoltage, acVoltage) || other.acVoltage == acVoltage)&&(identical(other.errors, errors) || other.errors == errors)&&(identical(other.input, input) || other.input == input)&&(identical(other.signal, signal) || other.signal == signal)&&(identical(other.activeLamps, activeLamps) || other.activeLamps == activeLamps)&&(identical(other.groupId, groupId) || other.groupId == groupId));
 }
 
 
 @override
-int get hashCode => Object.hashAll([runtimeType,id,name,ipAddress,port,login,password,x,y,powerStatus,shutterStatus,connectionStatus,serialNumber,runtime,intakeTemp,exhaustTemp,acVoltage,errors,input,signal,groupId]);
+int get hashCode => Object.hashAll([runtimeType,id,name,ipAddress,port,login,password,x,y,powerStatus,shutterStatus,connectionStatus,serialNumber,runtime,intakeTemp,exhaustTemp,acVoltage,errors,input,signal,activeLamps,groupId]);
 
 @override
 String toString() {
-  return 'ProjectorNode(id: $id, name: $name, ipAddress: $ipAddress, port: $port, login: $login, password: $password, x: $x, y: $y, powerStatus: $powerStatus, shutterStatus: $shutterStatus, connectionStatus: $connectionStatus, serialNumber: $serialNumber, runtime: $runtime, intakeTemp: $intakeTemp, exhaustTemp: $exhaustTemp, acVoltage: $acVoltage, errors: $errors, input: $input, signal: $signal, groupId: $groupId)';
+  return 'ProjectorNode(id: $id, name: $name, ipAddress: $ipAddress, port: $port, login: $login, password: $password, x: $x, y: $y, powerStatus: $powerStatus, shutterStatus: $shutterStatus, connectionStatus: $connectionStatus, serialNumber: $serialNumber, runtime: $runtime, intakeTemp: $intakeTemp, exhaustTemp: $exhaustTemp, acVoltage: $acVoltage, errors: $errors, input: $input, signal: $signal, activeLamps: $activeLamps, groupId: $groupId)';
 }
 
 
@@ -45,7 +46,7 @@ abstract mixin class $ProjectorNodeCopyWith<$Res>  {
   factory $ProjectorNodeCopyWith(ProjectorNode value, $Res Function(ProjectorNode) _then) = _$ProjectorNodeCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, String ipAddress, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, String serialNumber, String runtime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, String? groupId
+ String id, String name, String ipAddress, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, String serialNumber, String runtime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, int activeLamps, String? groupId
 });
 
 
@@ -62,7 +63,7 @@ class _$ProjectorNodeCopyWithImpl<$Res>
 
 /// Create a copy of ProjectorNode
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? ipAddress = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? serialNumber = null,Object? runtime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? groupId = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? ipAddress = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? serialNumber = null,Object? runtime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? activeLamps = null,Object? groupId = freezed,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -83,7 +84,8 @@ as String,acVoltage: null == acVoltage ? _self.acVoltage : acVoltage // ignore: 
 as String,errors: null == errors ? _self.errors : errors // ignore: cast_nullable_to_non_nullable
 as String,input: null == input ? _self.input : input // ignore: cast_nullable_to_non_nullable
 as String,signal: null == signal ? _self.signal : signal // ignore: cast_nullable_to_non_nullable
-as String,groupId: freezed == groupId ? _self.groupId : groupId // ignore: cast_nullable_to_non_nullable
+as String,activeLamps: null == activeLamps ? _self.activeLamps : activeLamps // ignore: cast_nullable_to_non_nullable
+as int,groupId: freezed == groupId ? _self.groupId : groupId // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }
@@ -169,10 +171,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String ipAddress,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  String serialNumber,  String runtime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? groupId)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String ipAddress,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  String serialNumber,  String runtime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  int activeLamps,  String? groupId)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ProjectorNode() when $default != null:
-return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.serialNumber,_that.runtime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.groupId);case _:
+return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.serialNumber,_that.runtime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.activeLamps,_that.groupId);case _:
   return orElse();
 
 }
@@ -190,10 +192,10 @@ return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String ipAddress,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  String serialNumber,  String runtime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? groupId)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String ipAddress,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  String serialNumber,  String runtime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  int activeLamps,  String? groupId)  $default,) {final _that = this;
 switch (_that) {
 case _ProjectorNode():
-return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.serialNumber,_that.runtime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.groupId);case _:
+return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.serialNumber,_that.runtime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.activeLamps,_that.groupId);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -210,10 +212,10 @@ return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String ipAddress,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  String serialNumber,  String runtime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? groupId)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String ipAddress,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  String serialNumber,  String runtime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  int activeLamps,  String? groupId)?  $default,) {final _that = this;
 switch (_that) {
 case _ProjectorNode() when $default != null:
-return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.serialNumber,_that.runtime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.groupId);case _:
+return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.serialNumber,_that.runtime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.activeLamps,_that.groupId);case _:
   return null;
 
 }
@@ -225,7 +227,7 @@ return $default(_that.id,_that.name,_that.ipAddress,_that.port,_that.login,_that
 
 
 class _ProjectorNode implements ProjectorNode {
-  const _ProjectorNode({required this.id, required this.name, required this.ipAddress, this.port = 1024, this.login = 'admin1', this.password = 'panasonic', required this.x, required this.y, this.powerStatus = PowerStatus.standby, this.shutterStatus = ShutterStatus.closed, this.connectionStatus = ConnectionStatus.offline, this.serialNumber = '-', this.runtime = '-', this.intakeTemp = '-', this.exhaustTemp = '-', this.acVoltage = '-', this.errors = '-', this.input = '-', this.signal = '-', this.groupId});
+  const _ProjectorNode({required this.id, required this.name, required this.ipAddress, this.port = 1024, this.login = 'admin1', this.password = 'panasonic', required this.x, required this.y, this.powerStatus = PowerStatus.standby, this.shutterStatus = ShutterStatus.closed, this.connectionStatus = ConnectionStatus.offline, this.serialNumber = '-', this.runtime = '-', this.intakeTemp = '-', this.exhaustTemp = '-', this.acVoltage = '-', this.errors = '-', this.input = '-', this.signal = '-', this.activeLamps = -1, this.groupId});
   
 
 @override final  String id;
@@ -247,6 +249,8 @@ class _ProjectorNode implements ProjectorNode {
 @override@JsonKey() final  String errors;
 @override@JsonKey() final  String input;
 @override@JsonKey() final  String signal;
+/// Number of currently operating lamps; -1 means telemetry is unknown.
+@override@JsonKey() final  int activeLamps;
 @override final  String? groupId;
 
 /// Create a copy of ProjectorNode
@@ -259,16 +263,16 @@ _$ProjectorNodeCopyWith<_ProjectorNode> get copyWith => __$ProjectorNodeCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProjectorNode&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.ipAddress, ipAddress) || other.ipAddress == ipAddress)&&(identical(other.port, port) || other.port == port)&&(identical(other.login, login) || other.login == login)&&(identical(other.password, password) || other.password == password)&&(identical(other.x, x) || other.x == x)&&(identical(other.y, y) || other.y == y)&&(identical(other.powerStatus, powerStatus) || other.powerStatus == powerStatus)&&(identical(other.shutterStatus, shutterStatus) || other.shutterStatus == shutterStatus)&&(identical(other.connectionStatus, connectionStatus) || other.connectionStatus == connectionStatus)&&(identical(other.serialNumber, serialNumber) || other.serialNumber == serialNumber)&&(identical(other.runtime, runtime) || other.runtime == runtime)&&(identical(other.intakeTemp, intakeTemp) || other.intakeTemp == intakeTemp)&&(identical(other.exhaustTemp, exhaustTemp) || other.exhaustTemp == exhaustTemp)&&(identical(other.acVoltage, acVoltage) || other.acVoltage == acVoltage)&&(identical(other.errors, errors) || other.errors == errors)&&(identical(other.input, input) || other.input == input)&&(identical(other.signal, signal) || other.signal == signal)&&(identical(other.groupId, groupId) || other.groupId == groupId));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProjectorNode&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.ipAddress, ipAddress) || other.ipAddress == ipAddress)&&(identical(other.port, port) || other.port == port)&&(identical(other.login, login) || other.login == login)&&(identical(other.password, password) || other.password == password)&&(identical(other.x, x) || other.x == x)&&(identical(other.y, y) || other.y == y)&&(identical(other.powerStatus, powerStatus) || other.powerStatus == powerStatus)&&(identical(other.shutterStatus, shutterStatus) || other.shutterStatus == shutterStatus)&&(identical(other.connectionStatus, connectionStatus) || other.connectionStatus == connectionStatus)&&(identical(other.serialNumber, serialNumber) || other.serialNumber == serialNumber)&&(identical(other.runtime, runtime) || other.runtime == runtime)&&(identical(other.intakeTemp, intakeTemp) || other.intakeTemp == intakeTemp)&&(identical(other.exhaustTemp, exhaustTemp) || other.exhaustTemp == exhaustTemp)&&(identical(other.acVoltage, acVoltage) || other.acVoltage == acVoltage)&&(identical(other.errors, errors) || other.errors == errors)&&(identical(other.input, input) || other.input == input)&&(identical(other.signal, signal) || other.signal == signal)&&(identical(other.activeLamps, activeLamps) || other.activeLamps == activeLamps)&&(identical(other.groupId, groupId) || other.groupId == groupId));
 }
 
 
 @override
-int get hashCode => Object.hashAll([runtimeType,id,name,ipAddress,port,login,password,x,y,powerStatus,shutterStatus,connectionStatus,serialNumber,runtime,intakeTemp,exhaustTemp,acVoltage,errors,input,signal,groupId]);
+int get hashCode => Object.hashAll([runtimeType,id,name,ipAddress,port,login,password,x,y,powerStatus,shutterStatus,connectionStatus,serialNumber,runtime,intakeTemp,exhaustTemp,acVoltage,errors,input,signal,activeLamps,groupId]);
 
 @override
 String toString() {
-  return 'ProjectorNode(id: $id, name: $name, ipAddress: $ipAddress, port: $port, login: $login, password: $password, x: $x, y: $y, powerStatus: $powerStatus, shutterStatus: $shutterStatus, connectionStatus: $connectionStatus, serialNumber: $serialNumber, runtime: $runtime, intakeTemp: $intakeTemp, exhaustTemp: $exhaustTemp, acVoltage: $acVoltage, errors: $errors, input: $input, signal: $signal, groupId: $groupId)';
+  return 'ProjectorNode(id: $id, name: $name, ipAddress: $ipAddress, port: $port, login: $login, password: $password, x: $x, y: $y, powerStatus: $powerStatus, shutterStatus: $shutterStatus, connectionStatus: $connectionStatus, serialNumber: $serialNumber, runtime: $runtime, intakeTemp: $intakeTemp, exhaustTemp: $exhaustTemp, acVoltage: $acVoltage, errors: $errors, input: $input, signal: $signal, activeLamps: $activeLamps, groupId: $groupId)';
 }
 
 
@@ -279,7 +283,7 @@ abstract mixin class _$ProjectorNodeCopyWith<$Res> implements $ProjectorNodeCopy
   factory _$ProjectorNodeCopyWith(_ProjectorNode value, $Res Function(_ProjectorNode) _then) = __$ProjectorNodeCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, String ipAddress, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, String serialNumber, String runtime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, String? groupId
+ String id, String name, String ipAddress, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, String serialNumber, String runtime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, int activeLamps, String? groupId
 });
 
 
@@ -296,7 +300,7 @@ class __$ProjectorNodeCopyWithImpl<$Res>
 
 /// Create a copy of ProjectorNode
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? ipAddress = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? serialNumber = null,Object? runtime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? groupId = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? ipAddress = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? serialNumber = null,Object? runtime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? activeLamps = null,Object? groupId = freezed,}) {
   return _then(_ProjectorNode(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -317,7 +321,8 @@ as String,acVoltage: null == acVoltage ? _self.acVoltage : acVoltage // ignore: 
 as String,errors: null == errors ? _self.errors : errors // ignore: cast_nullable_to_non_nullable
 as String,input: null == input ? _self.input : input // ignore: cast_nullable_to_non_nullable
 as String,signal: null == signal ? _self.signal : signal // ignore: cast_nullable_to_non_nullable
-as String,groupId: freezed == groupId ? _self.groupId : groupId // ignore: cast_nullable_to_non_nullable
+as String,activeLamps: null == activeLamps ? _self.activeLamps : activeLamps // ignore: cast_nullable_to_non_nullable
+as int,groupId: freezed == groupId ? _self.groupId : groupId // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }

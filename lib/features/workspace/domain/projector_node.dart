@@ -3,7 +3,9 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 part 'projector_node.freezed.dart';
 
 enum PowerStatus { on, standby }
+
 enum ShutterStatus { open, closed }
+
 enum ConnectionStatus { connected, offline, unauthorized, unprotected }
 
 @freezed
@@ -28,6 +30,9 @@ abstract class ProjectorNode with _$ProjectorNode {
     @Default('-') String errors,
     @Default('-') String input,
     @Default('-') String signal,
+
+    /// Number of currently operating lamps; -1 means telemetry is unknown.
+    @Default(-1) int activeLamps,
     String? groupId,
   }) = _ProjectorNode;
 }

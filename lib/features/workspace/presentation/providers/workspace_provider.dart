@@ -69,6 +69,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
             errors: '-',
             input: '-',
             signal: '-',
+            activeLamps: -1,
           ),
         )
         .toList();
@@ -108,6 +109,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           errors: live.errors,
           input: live.input,
           signal: live.signal,
+          activeLamps: live.activeLamps,
         );
       }
       return saved;
@@ -423,7 +425,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           String errorsRaw = (telemetry['errors'] as String)
               .replaceAll('ERRS2=', '')
               .trim();
-          String errors = errorsRaw.isEmpty ? 'NO ERRORS' : errorsRaw;
+          // NTCONTROL does not expose a portable hardware-error query here.
+          // Preserve that fact instead of converting ER401 into "NO ERRORS".
+          final String errors = errorsRaw.isEmpty ? 'N/A' : errorsRaw;
 
           return n.copyWith(
             name: telemetry['modelName'] ?? n.name,
@@ -436,6 +440,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
                 : ShutterStatus.open,
             input: input,
             signal: signal,
+            activeLamps: (telemetry['activeLamps'] as int?) ?? n.activeLamps,
             runtime: runtime,
             intakeTemp: intake,
             exhaustTemp: exhaust,
@@ -453,7 +458,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         (n) => n.id == node.id,
         orElse: () => node,
       );
-      if (updatedNode.errors != 'NO ERRORS' &&
+      if (!updatedNode.errors.startsWith('N/A') &&
+          !updatedNode.errors.startsWith('UNAVAILABLE') &&
+          updatedNode.errors != 'NO ERRORS' &&
           updatedNode.errors != '-' &&
           updatedNode.errors != oldErrors) {
         _logEvent(
@@ -569,6 +576,62 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   Future<void> sendCommandToSelected(String cmd) {
     final selected = ref.read(selectionProvider);
     return _dispatchToNodes(state.where((n) => selected.contains(n.id)), cmd);
+  }
+
+  /// Runs the guarded Panasonic reset/English/QUAD/four-lamp workflow for the
+  /// currently selected projectors. The service password is never persisted.
+  Future<void> igniteSelected({String servicePassword = ''}) async {
+    final selected = ref.read(selectionProvider);
+    final targets = state.where((n) => selected.contains(n.id)).toList();
+    for (final node in targets) {
+      _logEvent(
+        LogEvent(
+          severity: LogSeverity.info,
+          type: LogEventType.command,
+          message: 'Starting four-lamp startup workflow',
+          projectorIp: node.ipAddress,
+          projectorName: node.name,
+        ),
+      );
+      try {
+        await _protocolService.igniteAllLamps(
+          node.ipAddress,
+          node.port,
+          node.login,
+          node.password,
+          servicePassword: servicePassword,
+          onProgress: (message) => _logEvent(
+            LogEvent(
+              severity: LogSeverity.info,
+              type: LogEventType.command,
+              message: message,
+              projectorIp: node.ipAddress,
+              projectorName: node.name,
+            ),
+          ),
+        );
+        _logEvent(
+          LogEvent(
+            severity: LogSeverity.success,
+            type: LogEventType.command,
+            message: 'Four-lamp startup complete (4/4)',
+            projectorIp: node.ipAddress,
+            projectorName: node.name,
+          ),
+        );
+        await _pollSingleProjector(node);
+      } catch (error) {
+        _logEvent(
+          LogEvent(
+            severity: LogSeverity.error,
+            type: LogEventType.command,
+            message: 'Four-lamp startup failed: $error',
+            projectorIp: node.ipAddress,
+            projectorName: node.name,
+          ),
+        );
+      }
+    }
   }
 
   // Caps how many TCP connections _dispatchToNodes and _pollAllProjectors
