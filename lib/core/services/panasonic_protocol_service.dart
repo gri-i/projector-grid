@@ -322,6 +322,89 @@ class PanasonicProtocolService {
     String password,
     String servicePassword,
   ) async {
+    if (!RegExp(r'^\d+$').hasMatch(servicePassword)) {
+      throw StateError('Сервисный пароль должен состоять из цифр');
+    }
+    var html = await _webRequest(
+      ip,
+      webPort,
+      login,
+      password,
+      '/cgi-bin/get_osd.cgi?lang=e',
+    );
+    Future<String> key(String k) =>
+        _sendWebKey(ip, webPort, login, password, k);
+    Future<String> seek(String target, String current) async {
+      var h = current;
+      for (var i = 0; i < 40; i++) {
+        if (_osdSelected(h).toUpperCase().contains(target)) return h;
+        h = await key('down');
+      }
+      throw StateError('Web OSD: не найден пункт $target');
+    }
+
+    for (
+      var i = 0;
+      i < 6 && !_osdText(html).toUpperCase().contains('MAIN MENU');
+      i++
+    ) {
+      html = await key('menu');
+    }
+    html = await seek('PROJECTOR SETUP', html);
+    html = await key('enter');
+    html = await seek('SERVICE PASSWORD', html);
+    html = await key('enter');
+    for (final d in servicePassword.split('')) {
+      html = await key(d);
+    }
+    html = await key('enter');
+    html = await key('menu');
+    html = await _webRequest(
+      ip,
+      webPort,
+      login,
+      password,
+      '/cgi-bin/get_osd.cgi?lang=e',
+    );
+    if (_osdText(html).toUpperCase().contains('MAIN MENU')) {
+      html = await seek('PROJECTOR SETUP', html);
+      html = await key('enter');
+    }
+    html = await seek('MAX AVAILABLE LAMPS', html);
+    for (var i = 0; i < 16 && !_osdSelected(html).contains('4'); i++) {
+      html = await key('right');
+    }
+    html = await key('enter');
+    html = await _webRequest(
+      ip,
+      webPort,
+      login,
+      password,
+      '/cgi-bin/get_osd.cgi?lang=e',
+    );
+    if (_osdText(html).toUpperCase().contains('MAIN MENU')) {
+      html = await seek('PROJECTOR SETUP', html);
+      html = await key('enter');
+    }
+    html = await seek('LAMP SELECT', html);
+    for (
+      var i = 0;
+      i < 16 && !_osdSelected(html).toUpperCase().contains('QUAD');
+      i++
+    ) {
+      html = await key('right');
+    }
+    await key('enter');
+    await key('menu');
+  }
+
+  Future<void> _configureQuadViaWebLegacy(
+    String ip,
+    int webPort,
+    String login,
+    String password,
+    String servicePassword,
+  ) async {
     var html = await _sendWebKey(ip, webPort, login, password, 'menu');
     var text = _osdText(html).toUpperCase();
     for (var i = 0; i < 6 && !text.contains('PROJECTOR SETUP'); i++) {
