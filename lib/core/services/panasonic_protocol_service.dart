@@ -224,11 +224,11 @@ class PanasonicProtocolService {
   String _osdSelected(String html) {
     final rows = html
         .split(RegExp(r'<br\s*/?>', caseSensitive: false))
-        .where((row) => RegExp(r'class=["']style40["']', caseSensitive: false).hasMatch(row))
+        .where((row) => RegExp(r"class=[\"']style40[\"']", caseSensitive: false).hasMatch(row))
         .map(_osdText)
         .where((row) => row.isNotEmpty);
     if (rows.isNotEmpty) return rows.first;
-    final match = RegExp(r'<font[^>]*class=["']style(?:07|40)["'][^>]*>([\s\S]*?)</font>', caseSensitive: false).firstMatch(html);
+    final match = RegExp(r"<font[^>]*class=[\"']style(?:07|40)[\"'][^>]*>([\s\S]*?)</font>", caseSensitive: false).firstMatch(html);
     return match == null ? '' : _osdText(match.group(1)!);
   }
 
