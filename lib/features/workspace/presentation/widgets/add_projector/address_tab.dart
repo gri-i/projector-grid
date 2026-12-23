@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../domain/ip_input.dart';
+import '../../../domain/projector_node.dart';
 import '../common/dialog_parts.dart';
 import '../projector_form/port_field.dart';
 import '../projector_form/projector_login_card.dart';
@@ -31,8 +32,22 @@ class _AddressTabState extends State<AddressTab> {
   @override
   void initState() {
     super.initState();
+    if (widget.login.brand == ProjectorBrand.christie) {
+      _port.text = '80';
+    }
     for (final c in [_ip, _port]) {
       c.addListener(() => setState(() {}));
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant AddressTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.login.brand != widget.login.brand &&
+        (_port.text == '$defaultNtcontrolPort' || _port.text == '80')) {
+      _port.text = widget.login.brand == ProjectorBrand.christie
+          ? '80'
+          : '$defaultNtcontrolPort';
     }
   }
 

@@ -6,6 +6,7 @@ import '../../domain/ip_input.dart';
 import '../../domain/projector_node.dart';
 import '../providers/workspace_provider.dart';
 import 'common/dialog_parts.dart';
+import 'common/segmented_tabs.dart';
 import 'dialog_title_bar.dart';
 import 'projector_form/port_field.dart';
 import 'projector_form/projector_info_card.dart';
@@ -18,12 +19,21 @@ class EditProjectorDialog extends ConsumerStatefulWidget {
   final Set<String> existingIps;
   final void Function(String ip, int port, String login, String password)
   onSave;
+  final void Function(
+    String ip,
+    int port,
+    String login,
+    String password,
+    ProjectorBrand brand,
+  )?
+  onSaveWithBrand;
 
   const EditProjectorDialog({
     super.key,
     required this.node,
     required this.existingIps,
     required this.onSave,
+    this.onSaveWithBrand,
   });
 
   @override
@@ -36,6 +46,7 @@ class _EditProjectorDialogState extends ConsumerState<EditProjectorDialog> {
   late final _port = TextEditingController(text: '${widget.node.port}');
   late final _login = TextEditingController(text: widget.node.login);
   late final _password = TextEditingController(text: widget.node.password);
+  late ProjectorBrand _brand = widget.node.brand;
 
   // Where focus starts is decided once: a projector that rejected its login
   // opens on Login, every other on the address.
@@ -70,8 +81,24 @@ class _EditProjectorDialogState extends ConsumerState<EditProjectorDialog> {
 
   void _save() {
     if (!_canSave) return;
-    widget.onSave(_ip.text.trim(), _parsedPort!, _login.text, _password.text);
+    final ip = _ip.text.trim();
+    final port = _parsedPort!;
+    if (widget.onSaveWithBrand != null) {
+      widget.onSaveWithBrand!(ip, port, _login.text, _password.text, _brand);
+    } else {
+      widget.onSave(ip, port, _login.text, _password.text);
+    }
     Navigator.of(context).pop();
+  }
+
+  void _setBrand(ProjectorBrand brand) {
+    if (_brand == brand) return;
+    setState(() {
+      _brand = brand;
+      if (_port.text == '1024' || _port.text == '80') {
+        _port.text = brand == ProjectorBrand.christie ? '80' : '1024';
+      }
+    });
   }
 
   @override
@@ -105,6 +132,21 @@ class _EditProjectorDialogState extends ConsumerState<EditProjectorDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ProjectorInfoCard(node: widget.node),
+                    const SizedBox(height: 16),
+                    SegmentedTabs<ProjectorBrand>(
+                      selected: _brand,
+                      onChanged: _setBrand,
+                      tabs: const [
+                        SegmentedTab(
+                          value: ProjectorBrand.panasonic,
+                          label: 'Panasonic',
+                        ),
+                        SegmentedTab(
+                          value: ProjectorBrand.christie,
+                          label: 'Christie',
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 16),
                     _addressRow(context),
                     const SizedBox(height: 16),

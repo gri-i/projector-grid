@@ -12,11 +12,13 @@ CardHeaderTone cardHeaderTone(ProjectorNode node) =>
     switch (node.connectionStatus) {
       ConnectionStatus.offline => CardHeaderTone.offline,
       ConnectionStatus.unauthorized => CardHeaderTone.loginFailed,
+      ConnectionStatus.reconnecting => CardHeaderTone.transition,
       _ => switch (node.powerStatus) {
         PowerStatus.on => CardHeaderTone.on,
         PowerStatus.standby => CardHeaderTone.standby,
         PowerStatus.turningOn ||
-        PowerStatus.cooling => CardHeaderTone.transition,
+        PowerStatus.cooling ||
+        PowerStatus.unknown => CardHeaderTone.transition,
       },
     };
 
@@ -42,7 +44,9 @@ class ProjectorStatusStyle {
 
   Color powerColor(PowerStatus power) => switch (power) {
     PowerStatus.on => _sc.success,
-    PowerStatus.turningOn || PowerStatus.cooling => _sc.warning,
+    PowerStatus.turningOn ||
+    PowerStatus.cooling ||
+    PowerStatus.unknown => _sc.warning,
     PowerStatus.standby => _cs.error,
   };
 
@@ -60,6 +64,7 @@ class ProjectorStatusStyle {
     PowerStatus.standby => 'Standby',
     PowerStatus.turningOn => 'Warming up',
     PowerStatus.cooling => 'Cooling',
+    PowerStatus.unknown => 'Unknown',
   };
 
   static String shutterLabel(ShutterStatus shutter) =>

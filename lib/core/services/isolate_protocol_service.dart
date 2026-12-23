@@ -157,6 +157,7 @@ class IsolateProtocolService extends PanasonicProtocolService {
     (await _worker!.isolate).kill(priority: Isolate.immediate);
   }
 
+  @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;

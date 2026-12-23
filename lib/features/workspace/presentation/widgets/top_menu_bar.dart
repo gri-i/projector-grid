@@ -1,20 +1,24 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/projector_node.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/arrange_availability_provider.dart';
 import '../providers/command_panel_provider.dart';
+import '../providers/selection_provider.dart';
 import '../providers/workspace_provider.dart';
 import '../providers/project_provider.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/edit_history_status_provider.dart';
 import '../providers/monitoring_view_provider.dart';
 import 'arrange/arrange_menu.dart';
+import 'panasonic_input_selector.dart';
 import 'preferences_dialog.dart';
 import 'manage_groups_dialog.dart';
 import 'scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'keyboard_shortcuts_dialog.dart';
 import 'about_dialog.dart';
+import 'twist_editor_dialog.dart';
 import 'update_dialog.dart';
 import 'common/confirm_dialog.dart';
 import 'common/menu_check_gutter.dart';
@@ -31,6 +35,11 @@ import '../../../../core/theme/app_theme.dart';
 /// take the same path (unsaved changes, leaving Alignment mode, the logs).
 class ExitIntent extends Intent {
   const ExitIntent();
+}
+
+/// Switches to the Projects start/overview screen from File → Projects.
+class ShowProjectsIntent extends Intent {
+  const ShowProjectsIntent();
 }
 
 class TopMenuBar extends ConsumerWidget {
@@ -156,6 +165,113 @@ class TopMenuBar extends ConsumerWidget {
     }
   }
 
+  static Future<void> openPjlinkInputs(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final selected = ref.read(selectionProvider);
+    final nodes = ref
+        .read(workspaceProvider)
+        .where(
+          (n) =>
+              selected.contains(n.id) && n.brand == ProjectorBrand.panasonic,
+        )
+        .toList();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Panasonic PJLink Inputs'),
+        content: SizedBox(
+          width: 360,
+          child: nodes.isEmpty
+              ? const Text('Select one or more Panasonic projectors first.')
+              : PanasonicInputSelector(nodes: nodes),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static Future<void> igniteFourLamps(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final selected = ref.read(selectionProvider);
+    final hasPanasonic = ref
+        .read(workspaceProvider)
+        .any(
+          (n) =>
+              selected.contains(n.id) && n.brand == ProjectorBrand.panasonic,
+        );
+    if (!hasPanasonic) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select one or more Panasonic projectors first.'),
+        ),
+      );
+      return;
+    }
+    final controller = TextEditingController();
+    final servicePassword = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Start four-lamp mode'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'Service password',
+            helperText: 'Used only for this operation and not saved',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Start'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (servicePassword == null || !context.mounted) return;
+    await ref
+        .read(workspaceProvider.notifier)
+        .igniteSelected(servicePassword: servicePassword);
+  }
+
+  static Future<void> openChristieTwist(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final selected = ref.read(selectionProvider);
+    final node = ref
+        .read(workspaceProvider)
+        .where(
+          (n) => selected.contains(n.id) && n.brand == ProjectorBrand.christie,
+        )
+        .firstOrNull;
+    if (node == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Select a Christie projector first.')),
+      );
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) => TwistEditorDialog(node: node),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final recentProjects = ref.watch(
@@ -205,6 +321,14 @@ class TopMenuBar extends ConsumerWidget {
               // ── File ──────────────────────────────────────────────────────
               SubmenuButton(
                 menuChildren: [
+                  _menuItem(
+                    context,
+                    label: 'Projects…',
+                    width: _menuItemWidth,
+                    onPressed: () =>
+                        Actions.maybeInvoke(context, const ShowProjectsIntent()),
+                  ),
+                  const Divider(),
                   _menuItem(
                     context,
                     label: 'New Project',
@@ -357,6 +481,21 @@ class TopMenuBar extends ConsumerWidget {
                       context: context,
                       builder: (_) => const ProjectorNetworkSetupDialog(),
                     ),
+                  ),
+                  _menuItem(
+                    context,
+                    label: 'Panasonic PJLink Inputs…',
+                    onPressed: () => openPjlinkInputs(context, ref),
+                  ),
+                  _menuItem(
+                    context,
+                    label: 'Start 4 Lamps / Finish Reset…',
+                    onPressed: () => igniteFourLamps(context, ref),
+                  ),
+                  _menuItem(
+                    context,
+                    label: 'Christie Twist Editor…',
+                    onPressed: () => openChristieTwist(context, ref),
                   ),
                   _menuItem(
                     context,

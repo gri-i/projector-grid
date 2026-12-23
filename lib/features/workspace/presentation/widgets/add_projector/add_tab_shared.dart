@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../../../domain/projector_node.dart';
+
 /// The projector login every Add Projectors tab shows and sends, owned by
 /// the dialog so switching tabs keeps it.
 class AddLogin {
@@ -7,6 +9,7 @@ class AddLogin {
     required this.login,
     required this.password,
     required this.lastUsed,
+    this.brand = ProjectorBrand.panasonic,
   });
 
   final TextEditingController login;
@@ -14,6 +17,7 @@ class AddLogin {
 
   /// The fields still hold the login saved from the last add.
   final bool lastUsed;
+  final ProjectorBrand brand;
 
   /// One entry for `WorkspaceNotifier.addProjectors`.
   Map<String, dynamic> config(
@@ -24,6 +28,7 @@ class AddLogin {
   }) => {
     'ip': ip,
     'name': ?name,
+    if (brand != ProjectorBrand.panasonic) 'brand': brand.name,
     'port': port,
     'login': login.text,
     'password': password.text,

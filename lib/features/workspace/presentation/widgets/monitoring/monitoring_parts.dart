@@ -29,7 +29,8 @@ class MonitoringStatusDot extends StatelessWidget {
       switch (status) {
         ConnectionStatus.connected ||
         ConnectionStatus.unprotected => AppStatusColors.of(context).success,
-        ConnectionStatus.unauthorized => AppStatusColors.of(context).warning,
+        ConnectionStatus.unauthorized ||
+        ConnectionStatus.reconnecting => AppStatusColors.of(context).warning,
         ConnectionStatus.offline => Theme.of(context).colorScheme.outline,
       };
 

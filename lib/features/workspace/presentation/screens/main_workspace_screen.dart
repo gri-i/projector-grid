@@ -33,6 +33,7 @@ import '../widgets/project_file_failure_dialog.dart';
 import '../widgets/status_bar.dart';
 import '../widgets/toolbar.dart';
 import '../widgets/top_menu_bar.dart';
+import 'projects_screen.dart';
 
 class _NewProjectIntent extends Intent {
   const _NewProjectIntent();
@@ -67,7 +68,9 @@ class _ToggleAlignmentIntent extends Intent {
 }
 
 class MainWorkspaceScreen extends ConsumerStatefulWidget {
-  const MainWorkspaceScreen({super.key});
+  const MainWorkspaceScreen({super.key, this.showProjectsOnStartup = false});
+
+  final bool showProjectsOnStartup;
 
   @override
   ConsumerState<MainWorkspaceScreen> createState() =>
@@ -198,10 +201,20 @@ class _WorkspaceBodyState extends ConsumerState<_WorkspaceBody> {
 class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     with WindowListener {
   static const _quitChannel = MethodChannel('projector_grid/quit');
+  late bool _showProjects = widget.showProjectsOnStartup;
+  bool _hasOpenedWorkspace = false;
+  bool _openingStartup = false;
 
   @override
   void initState() {
     super.initState();
+    final settings = ref.read(appSettingsProvider);
+    if (widget.showProjectsOnStartup && settings.openProjectOnStartup) {
+      _openingStartup = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openStartup(settings.startupProjectPath);
+      });
+    }
     windowManager.addListener(this);
     windowManager.setPreventClose(true);
     if (defaultTargetPlatform == TargetPlatform.macOS) {
@@ -211,6 +224,31 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     // project load and the first poll.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) ref.read(updateProvider.notifier).startupCheck();
+    });
+  }
+
+  Future<void> _openStartup(String path) async {
+    var opened = false;
+    if (AppSettings.isLocalProject(path)) {
+      await ref.read(projectStateProvider.notifier).openProject(path);
+      if (mounted) {
+        final project = ref.read(projectStateProvider);
+        opened = project.currentFilePath == path && project.failure == null;
+      }
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Failed to open project: Choose a local .pgrid file in Settings.',
+          ),
+        ),
+      );
+    }
+    if (!mounted) return;
+    setState(() {
+      _openingStartup = false;
+      _showProjects = !opened;
+      _hasOpenedWorkspace = opened;
     });
   }
 
@@ -421,6 +459,9 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   Widget build(BuildContext context) {
     ref.listen(projectStateProvider, (previous, next) {
       _updateWindowTitle(next);
+      if (next.currentFilePath != null || next.isDirty) {
+        _hasOpenedWorkspace = true;
+      }
       final failure = next.failure;
       if (failure != null && !identical(failure, previous?.failure)) {
         _showProjectFailure(failure);
@@ -524,24 +565,50 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
                 return null;
               },
             ),
+            ShowProjectsIntent: CallbackAction<ShowProjectsIntent>(
+              onInvoke: (_) {
+                setState(() {
+                  _hasOpenedWorkspace = true;
+                  _showProjects = true;
+                });
+                return null;
+              },
+            ),
           },
-          child: Scaffold(
-            backgroundColor: AppTheme.windowBackground(
-              Theme.of(context).colorScheme,
-            ),
-            body: Column(
-              children: [
-                // Isolated as defense-in-depth: editHistoryStatusProvider and
-                // MainToolbar's own .select() watches already stop most
-                // spurious rebuilds, but a boundary here also caps repaint
-                // cost for whatever legitimately does rebuild this strip.
-                if (defaultTargetPlatform != TargetPlatform.macOS)
-                  const RepaintBoundary(child: TopMenuBar()),
-                const RepaintBoundary(child: MainToolbar()),
-                const Expanded(child: _WorkspaceBody()),
-              ],
-            ),
-          ),
+          child: _openingStartup
+              ? const Scaffold(
+                  body: Center(child: CircularProgressIndicator()),
+                )
+              : _showProjects
+              ? Scaffold(
+                  backgroundColor: AppTheme.windowBackground(
+                    Theme.of(context).colorScheme,
+                  ),
+                  body: ProjectsScreen(
+                    canResume: _hasOpenedWorkspace,
+                    onOpen: () => setState(() {
+                      _hasOpenedWorkspace = true;
+                      _showProjects = false;
+                    }),
+                  ),
+                )
+              : Scaffold(
+                  backgroundColor: AppTheme.windowBackground(
+                    Theme.of(context).colorScheme,
+                  ),
+                  body: Column(
+                    children: [
+                      // Isolated as defense-in-depth: editHistoryStatusProvider and
+                      // MainToolbar's own .select() watches already stop most
+                      // spurious rebuilds, but a boundary here also caps repaint
+                      // cost for whatever legitimately does rebuild this strip.
+                      if (defaultTargetPlatform != TargetPlatform.macOS)
+                        const RepaintBoundary(child: TopMenuBar()),
+                      const RepaintBoundary(child: MainToolbar()),
+                      const Expanded(child: _WorkspaceBody()),
+                    ],
+                  ),
+                ),
         ),
       ),
     );

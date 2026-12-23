@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../../core/services/christie_discovery_service.dart';
 import '../../../domain/discover_selection.dart';
 import '../../../domain/ip_input.dart';
+import '../../../domain/projector_node.dart';
 import '../../providers/app_settings_provider.dart';
 import '../../providers/protocol_service_provider.dart';
 import '../common/app_dropdown.dart';
@@ -81,8 +83,24 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
   @override
   void initState() {
     super.initState();
+    if (widget.login.brand == ProjectorBrand.christie) {
+      _port.text = '80';
+    }
     _port.addListener(() => setState(() {}));
     _loadInterfaces();
+  }
+
+  @override
+  void didUpdateWidget(covariant DiscoverTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.login.brand != widget.login.brand) {
+      _stopScan();
+      if (_port.text == '$defaultNtcontrolPort' || _port.text == '80') {
+        _port.text = widget.login.brand == ProjectorBrand.christie
+            ? '80'
+            : '$defaultNtcontrolPort';
+      }
+    }
   }
 
   @override
@@ -124,24 +142,36 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
       _found.clear();
       _sel.reset();
     });
-    _scan = ref
-        .read(protocolServiceProvider)
-        .scanNetwork(subnet, port, login: login.login, password: login.password)
-        .listen(
-          (result) {
-            if (!mounted) return;
-            final p = DiscoveredProjector.fromScan(result);
-            setState(() {
-              _found.add(p);
-              // A new projector starts ticked as the scan finds it, until the
-              // user changes the selection during this scan.
-              if (!widget.existingIps.contains(p.ip)) _sel.addFound(p.ip);
-            });
-          },
-          onDone: () {
-            if (mounted) setState(() => _scan = null);
-          },
-        );
+    final stream = widget.login.brand == ProjectorBrand.christie
+        ? ChristieDiscoveryService().scanNetwork(
+            subnet,
+            port,
+            login: login.login,
+            password: login.password,
+          )
+        : ref
+              .read(protocolServiceProvider)
+              .scanNetwork(
+                subnet,
+                port,
+                login: login.login,
+                password: login.password,
+              );
+    _scan = stream.listen(
+      (result) {
+        if (!mounted) return;
+        final p = DiscoveredProjector.fromScan(result);
+        setState(() {
+          _found.add(p);
+          // A new projector starts ticked as the scan finds it, until the
+          // user changes the selection during this scan.
+          if (!widget.existingIps.contains(p.ip)) _sel.addFound(p.ip);
+        });
+      },
+      onDone: () {
+        if (mounted) setState(() => _scan = null);
+      },
+    );
   }
 
   void _stopScan() {

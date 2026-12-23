@@ -32,6 +32,7 @@ Comparable monitoringSortKey(
     PowerStatus.turningOn => 1,
     PowerStatus.cooling => 2,
     PowerStatus.standby => 3,
+    PowerStatus.unknown => 4,
   },
   'shutter' => n.shutterStatus == ShutterStatus.open ? 0 : 1,
   'inputSignal' => n.input.toLowerCase(),
@@ -49,8 +50,9 @@ Comparable monitoringSortKey(
   'connection' => switch (n.connectionStatus) {
     ConnectionStatus.connected => 0,
     ConnectionStatus.unprotected => 1,
-    ConnectionStatus.unauthorized => 2,
-    ConnectionStatus.offline => 3,
+    ConnectionStatus.reconnecting => 2,
+    ConnectionStatus.unauthorized => 3,
+    ConnectionStatus.offline => 4,
   },
   'testPattern' =>
     (n.testPattern == null ? '-' : testPatternLabel(n.testPattern!))

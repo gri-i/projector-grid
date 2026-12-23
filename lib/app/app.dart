@@ -8,7 +8,9 @@ import '../features/workspace/presentation/providers/app_settings_provider.dart'
 import '../features/workspace/presentation/screens/main_workspace_screen.dart';
 
 class MyApp extends ConsumerStatefulWidget {
-  const MyApp({super.key});
+  const MyApp({super.key, this.showProjectsOnStartup = false});
+
+  final bool showProjectsOnStartup;
 
   @override
   ConsumerState<MyApp> createState() => _MyAppState();
@@ -56,7 +58,9 @@ class _MyAppState extends ConsumerState<MyApp> with WidgetsBindingObserver {
       theme: AppTheme.lightTheme,
       darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
-      home: const MainWorkspaceScreen(),
+      home: MainWorkspaceScreen(
+        showProjectsOnStartup: widget.showProjectsOnStartup,
+      ),
     );
   }
 }

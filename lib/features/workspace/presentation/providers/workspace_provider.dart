@@ -8,17 +8,26 @@ import '../../domain/alert_rule.dart';
 import '../../domain/arrange_rules.dart';
 import '../../domain/card_arrange.dart';
 import '../../domain/card_layout.dart';
+import '../../domain/christie_network.dart';
+import '../../domain/christie_warp_map.dart';
 import '../../domain/command_log.dart';
 import '../../domain/dispatch_result.dart';
 import '../../domain/event_log_rows.dart';
 import '../../domain/free_grid_curves.dart';
 import '../../domain/lens_commands.dart';
+import '../../domain/projector_command.dart';
 import '../../domain/projector_node.dart';
+import '../../domain/projector_telemetry.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/log_event.dart';
 import '../../domain/telemetry_parsing.dart';
 import '../../domain/test_patterns.dart';
 import '../../domain/warp_codec.dart';
+import '../../infrastructure/drivers/christie_driver.dart';
+import '../../infrastructure/drivers/panasonic_driver.dart';
+import '../../infrastructure/drivers/projector_driver.dart';
+import '../../infrastructure/drivers/projector_driver_registry.dart';
+import '../../../../core/services/panasonic_inputs.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../../../core/services/projector_web_status_service.dart';
 import 'app_settings_provider.dart';
@@ -33,6 +42,9 @@ part 'workspace_provider.g.dart';
 @Riverpod(keepAlive: true)
 class WorkspaceNotifier extends _$WorkspaceNotifier {
   late PanasonicProtocolService _protocolService;
+  late final ProjectorDriverRegistry _driverRegistry;
+  StreamSubscription<ChristieSignalUpdate>? _christieSignalSub;
+  int _nextConnectionGeneration = 1;
   final _webStatusService = ProjectorWebStatusService();
   Timer? _pollingTimer;
   int _pollingIntervalSeconds = AppSettings.defaultPollingIntervalSeconds;
@@ -52,6 +64,12 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   @override
   List<ProjectorNode> build() {
     _protocolService = ref.read(protocolServiceProvider);
+    _driverRegistry = ProjectorDriverRegistry(
+      panasonicDriver: PanasonicDriver(service: _protocolService),
+    );
+    _christieSignalSub = _driverRegistry.christieSignalUpdates.listen(
+      _applyChristieSignalUpdate,
+    );
 
     // Start polling when provider initializes, honouring the persisted interval
     // (build() otherwise defaulted to 60s until the user re-saved Preferences).
@@ -62,6 +80,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // Make sure to clean up the timer when the provider is destroyed
     ref.onDispose(() {
       _isPollingDisposed = true;
+      _christieSignalSub?.cancel();
+      _driverRegistry.dispose();
       _commandsSent.close();
       _pollingTimer?.cancel();
       for (final t in _powerTransitionTimers.values) {
@@ -84,6 +104,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     return nodes
         .map(
           (n) => n.copyWith(
+            modelName: null,
+            connectionGeneration: 0,
             connectionStatus: ConnectionStatus.offline,
             polled: false,
             powerStatus: PowerStatus.standby,
@@ -97,6 +119,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
             errors: '-',
             input: '-',
             signal: '-',
+            lensThrowRatio: null,
+            activeLamps: -1,
             testPattern: null,
             lastSeen: null,
           ),
@@ -127,6 +151,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
       if (live != null) {
         return saved.copyWith(
           name: live.name,
+          modelName: live.modelName,
+          connectionGeneration: live.connectionGeneration,
           connectionStatus: live.connectionStatus,
           polled: live.polled,
           powerStatus: live.powerStatus,
@@ -140,6 +166,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           errors: live.errors,
           input: live.input,
           signal: live.signal,
+          lensThrowRatio: live.lensThrowRatio,
+          activeLamps: live.activeLamps,
           testPattern: live.testPattern,
           lastSeen: live.lastSeen,
           // A safety lock: a run of Ctrl+Z must never quietly lift it.
@@ -162,6 +190,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     ref.read(scheduledTasksProvider.notifier).syncGroups({
       for (final g in _groups) g.id,
     });
+    _driverRegistry.retainNodes(state);
     ref.read(selectionProvider.notifier).clear();
     _notifyStateChanged();
   }
@@ -473,6 +502,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   int _projectGeneration = 0;
 
+  // ignore: riverpod_lint/avoid_public_notifier_properties
+  int get sessionId => _projectGeneration;
+
   /// Goes up each time the node list is replaced, as opening or starting a
   /// project does, so work that waited can tell its project is gone.
   int projectGeneration() => _projectGeneration;
@@ -491,7 +523,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // An undo would put the projectors of the project before into this one.
     _undoStack.clear();
     _redoStack.clear();
-    state = List<ProjectorNode>.from(nodes);
+    state = [
+      for (final n in nodes)
+        n.copyWith(connectionGeneration: _nextConnectionGeneration++),
+    ];
+    _driverRegistry.retainNodes(state);
     ref.read(selectionProvider.notifier).clear();
   }
 
@@ -629,6 +665,27 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }) async {
     final project = _projectGeneration;
     final oldStatus = previousStatus ?? node.connectionStatus;
+
+    if (node.brand == ProjectorBrand.christie) {
+      final telemetry = await _driverRegistry.forNode(node).poll(node);
+      if (_isOver(project)) return;
+      if (telemetry == null) {
+        if (oldStatus != ConnectionStatus.offline || !node.polled) {
+          _logWentOffline(node);
+        }
+        _applyPollResult(
+          node.id,
+          (n) => n.copyWith(
+            connectionStatus: ConnectionStatus.offline,
+            polled: true,
+            lastSeen: _lastAnswer[node.id],
+          ),
+        );
+        return;
+      }
+      _applyChristieTelemetry(node.id, telemetry, oldStatus: oldStatus);
+      return;
+    }
 
     // The serial never changes, so it's asked for only when the projector
     // behind the address may be a different one: first poll (added, project
@@ -847,11 +904,14 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
       final (x, y) = slots[idx];
       idx++;
+      final brand = _projectorBrandFromConfig(config['brand']);
       return ProjectorNode(
         id: '${DateTime.now().microsecondsSinceEpoch}_${rand.nextInt(100000)}_$idx',
         name: config['name'] ?? 'Projector ${state.length + idx}',
+        brand: brand,
+        connectionGeneration: _nextConnectionGeneration++,
         ipAddress: config['ip'] as String,
-        port: config['port'] ?? 1024,
+        port: config['port'] ?? (brand == ProjectorBrand.christie ? 80 : 1024),
         login: config['login'] ?? '',
         password: config['password'] ?? '',
         x: x,
@@ -862,6 +922,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
     _saveSnapshot();
     state = [...state, ...newNodes];
+    _driverRegistry.retainNodes(state);
     _notifyStateChanged();
 
     // Trigger an asynchronous ping for any newly added offline nodes
@@ -889,6 +950,16 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     bool logCameOnline = true,
   }) async {
     final project = _projectGeneration;
+    final target = state.where((n) => n.id == id).firstOrNull;
+    if (target == null) return;
+    if (target.brand == ProjectorBrand.christie) {
+      await _pollSingleProjector(
+        target,
+        _telemetryConcurrencyFor(state.length),
+        previousStatus: logCameOnline ? null : ConnectionStatus.connected,
+      );
+      return;
+    }
     final isOnline = await _protocolService.checkConnection(ip, port);
     if (_isOver(project)) return;
     if (isOnline) {
@@ -1005,7 +1076,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // about.
     bool unsupported(ProjectorNode n) =>
         (named != null && !named.contains(n.id)) ||
-        (takes != null && !takes(n.name));
+        (takes != null && !takes(n.name)) ||
+        (n.brand == ProjectorBrand.christie &&
+            projectorCommandFromLegacy(cmd) == null);
     String skipReason(ProjectorNode n) => unsupported(n)
         ? notSupportedSkipReason
         : lensBlocked(n)
@@ -1100,13 +1173,20 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           _dispatching.add(node.id);
           final bool success;
           try {
-            success = await _protocolService.sendCommand(
-              node.ipAddress,
-              node.port,
-              node.login,
-              node.password,
-              cmd,
-            );
+            if (node.brand == ProjectorBrand.christie) {
+              final mapped = projectorCommandFromLegacy(cmd)!;
+              success = await _driverRegistry
+                  .forNode(node)
+                  .sendCommand(node, mapped);
+            } else {
+              success = await _protocolService.sendCommand(
+                node.ipAddress,
+                node.port,
+                node.login,
+                node.password,
+                cmd,
+              );
+            }
           } finally {
             _dispatching.remove(node.id);
           }
@@ -1421,6 +1501,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   void _applyOptimisticUpdate(String nodeId, String cmd) {
     if (!_commandsSent.isClosed) _commandsSent.add((nodeId: nodeId, cmd: cmd));
+    final targetNode = state.where((n) => n.id == nodeId).firstOrNull;
+    final isChristie = targetNode?.brand == ProjectorBrand.christie;
     if (cmd.startsWith('IIS:')) {
       final input = mapInputCode(cmd.substring(4));
       state = [
@@ -1434,17 +1516,21 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           .toList();
       _notifyStateChanged();
     } else if (cmd == 'PON') {
-      _startPowerTransitionTracking(
-        nodeId,
-        PowerStatus.turningOn,
-        PowerStatus.on,
-      );
+      if (!isChristie) {
+        _startPowerTransitionTracking(
+          nodeId,
+          PowerStatus.turningOn,
+          PowerStatus.on,
+        );
+      }
     } else if (cmd == 'POF') {
-      _startPowerTransitionTracking(
-        nodeId,
-        PowerStatus.cooling,
-        PowerStatus.standby,
-      );
+      if (!isChristie) {
+        _startPowerTransitionTracking(
+          nodeId,
+          PowerStatus.cooling,
+          PowerStatus.standby,
+        );
+      }
     } else if (cmd == 'OSH:0') {
       state = state
           .map(
@@ -1560,24 +1646,31 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     String ip,
     int port,
     String login,
-    String password,
-  ) {
+    String password, {
+    ProjectorBrand? brand,
+  }) {
     _saveSnapshot();
     state = state.map((node) {
       if (node.id == id) {
         return node.copyWith(
           ipAddress: ip,
+          brand: brand ?? node.brand,
           port: port,
           login: login,
           password: password,
+          connectionGeneration: _nextConnectionGeneration++,
           connectionStatus: ConnectionStatus.offline,
           polled: false,
           lastSeen: null,
+          modelName: null,
           serialNumber: '-',
+          lensThrowRatio: null,
+          activeLamps: -1,
         );
       }
       return node;
     }).toList();
+    _driverRegistry.retainNodes(state);
     // A new address is a new projector as far as "last seen" and the serial
     // go.
     _lastAnswer.remove(id);
@@ -1674,6 +1767,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _saveSnapshot();
     final selected = ref.read(selectionProvider);
     state = state.where((node) => !selected.contains(node.id)).toList();
+    _driverRegistry.retainNodes(state);
     selected.forEach(_forgetNode);
     ref.read(selectionProvider.notifier).clear();
     _notifyStateChanged();
@@ -1682,9 +1776,392 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   void deleteNode(String id) {
     _saveSnapshot();
     state = state.where((node) => node.id != id).toList();
+    _driverRegistry.retainNodes(state);
     _forgetNode(id);
     ref.read(selectionProvider.notifier).removeIds([id]);
     _notifyStateChanged();
+  }
+
+  // ── Multi-driver Christie & Panasonic extensions ──────────────────────────
+
+  static ProjectorBrand _projectorBrandFromConfig(Object? value) {
+    if (value is ProjectorBrand) return value;
+    return ProjectorBrand.values.firstWhere(
+      (b) => b.name == value,
+      orElse: () => ProjectorBrand.panasonic,
+    );
+  }
+
+  ProjectorNode? _currentEndpoint(ProjectorNode target) => state
+      .where(
+        (n) =>
+            n.id == target.id &&
+            n.brand == target.brand &&
+            n.ipAddress == target.ipAddress &&
+            n.port == target.port &&
+            n.login == target.login &&
+            n.password == target.password,
+      )
+      .firstOrNull;
+
+  void _applyChristieSignalUpdate(ChristieSignalUpdate update) {
+    final current = state
+        .where(
+          (n) =>
+              n.id == update.node.id &&
+              n.brand == ProjectorBrand.christie &&
+              n.connectionGeneration == update.node.connectionGeneration,
+        )
+        .firstOrNull;
+    if (current == null) return;
+    _applyChristieTelemetry(
+      current.id,
+      update.telemetry,
+      oldStatus: current.connectionStatus,
+    );
+  }
+
+  void _applyChristieTelemetry(
+    String nodeId,
+    ProjectorTelemetry telemetry, {
+    required ConnectionStatus oldStatus,
+  }) {
+    final status = telemetry.connectionStatus;
+    if (status == ConnectionStatus.connected ||
+        status == ConnectionStatus.unprotected) {
+      _lastAnswer[nodeId] = DateTime.now();
+      if (oldStatus == ConnectionStatus.offline ||
+          oldStatus == ConnectionStatus.unauthorized) {
+        final node = state.where((n) => n.id == nodeId).firstOrNull;
+        if (node != null) {
+          _logConnection(node, LogGroupKind.online, LogSeverity.success);
+        }
+      }
+    } else if (status == ConnectionStatus.unauthorized &&
+        oldStatus != ConnectionStatus.unauthorized) {
+      final node = state.where((n) => n.id == nodeId).firstOrNull;
+      if (node != null) {
+        _logConnection(node, LogGroupKind.auth, LogSeverity.error);
+      }
+    }
+
+    _applyPollResult(nodeId, (n) {
+      if (status == ConnectionStatus.unauthorized) {
+        return n.copyWith(
+          connectionStatus: ConnectionStatus.unauthorized,
+          polled: true,
+          lastSeen: null,
+        );
+      }
+      if (status == ConnectionStatus.offline) {
+        return n.copyWith(
+          connectionStatus: ConnectionStatus.offline,
+          polled: true,
+          lastSeen: _lastAnswer[nodeId],
+        );
+      }
+      return n.copyWith(
+        name: telemetry.modelName ?? n.name,
+        modelName: telemetry.modelName ?? n.modelName,
+        serialNumber: telemetry.serialNumber == '-'
+            ? n.serialNumber
+            : telemetry.serialNumber,
+        powerStatus: telemetry.powerStatus == PowerStatus.unknown
+            ? n.powerStatus
+            : telemetry.powerStatus,
+        shutterStatus: telemetry.shutterKnown
+            ? telemetry.shutterStatus
+            : n.shutterStatus,
+        input: telemetry.input == '-' ? n.input : telemetry.input,
+        signal: telemetry.signal,
+        runtime: telemetry.runtime == '-' ? n.runtime : telemetry.runtime,
+        intakeTemp: telemetry.intakeTemp == '-'
+            ? n.intakeTemp
+            : telemetry.intakeTemp,
+        exhaustTemp: telemetry.exhaustTemp == '-'
+            ? n.exhaustTemp
+            : telemetry.exhaustTemp,
+        acVoltage: telemetry.acVoltage == '-'
+            ? n.acVoltage
+            : telemetry.acVoltage,
+        errors: telemetry.errors,
+        lensThrowRatio: telemetry.lensThrowRatio ?? n.lensThrowRatio,
+        connectionStatus: status,
+        polled: true,
+        lastSeen: status == ConnectionStatus.reconnecting
+            ? _lastAnswer[nodeId]
+            : null,
+      );
+    });
+  }
+
+  Future<void> sendCommandToConfirmedNodes(
+    List<ProjectorNode> confirmed,
+    String command,
+  ) async {
+    final ids = confirmed.map((n) => n.id).toList();
+    await sendCommandToNodes(ids, command, source: CommandSource.controlBar);
+  }
+
+  Future<String?> readPanasonicSetting(
+    ProjectorNode target,
+    String query,
+  ) async {
+    final node = _currentEndpoint(target);
+    if (node == null ||
+        node.brand != ProjectorBrand.panasonic ||
+        (node.connectionStatus != ConnectionStatus.connected &&
+            node.connectionStatus != ConnectionStatus.unprotected)) {
+      return null;
+    }
+    final project = _projectGeneration;
+    final reply = await _protocolService.sendRawCommand(
+      node.ipAddress,
+      node.port,
+      node.login,
+      node.password,
+      query,
+    );
+    if (_isOver(project)) return null;
+    return reply?.trim();
+  }
+
+  Future<PanasonicInputs?> readPanasonicInputs(ProjectorNode target) async {
+    final node = _currentEndpoint(target);
+    if (node == null || node.brand != ProjectorBrand.panasonic) return null;
+    final project = _projectGeneration;
+    final result = await (_driverRegistry.forNode(node) as PanasonicDriver)
+        .readInputs(node);
+    return _isOver(project) ? null : result;
+  }
+
+  Future<({bool accepted, String? current})> selectPanasonicInput(
+    ProjectorNode target,
+    int protocolClass,
+    PanasonicInput input,
+  ) async {
+    final node = _currentEndpoint(target);
+    if (node == null ||
+        node.brand != ProjectorBrand.panasonic ||
+        (node.connectionStatus != ConnectionStatus.connected &&
+            node.connectionStatus != ConnectionStatus.unprotected)) {
+      return (accepted: false, current: null);
+    }
+    final project = _projectGeneration;
+    final result = await (_driverRegistry.forNode(node) as PanasonicDriver)
+        .selectInput(node, protocolClass, input.id);
+    if (_isOver(project)) return (accepted: false, current: null);
+    final current = _currentEndpoint(node);
+    if (current == null) return (accepted: false, current: null);
+    _logEvent(
+      LogEvent(
+        severity: result.accepted ? LogSeverity.info : LogSeverity.error,
+        type: LogEventType.command,
+        message: result.accepted
+            ? 'Sent: Input ${input.name}'
+            : 'Failed: Input ${input.name}',
+        projectorIp: current.ipAddress,
+        projectorName: current.name,
+        nodeId: current.id,
+        source: CommandSource.controlBar,
+      ),
+    );
+    if (input.named && result.current == input.id) {
+      state = [
+        for (final n in state)
+          if (n.id == current.id) n.copyWith(input: input.name) else n,
+      ];
+      _notifyStateChanged();
+    }
+    return result;
+  }
+
+  Future<void> igniteSelected({String servicePassword = ''}) async {
+    final selected = ref.read(selectionProvider);
+    final targets = state.where((n) => selected.contains(n.id)).toList();
+    final project = _projectGeneration;
+    for (final node in targets) {
+      if (_isOver(project)) return;
+      final driver = _driverRegistry.forNode(node);
+      if (driver is! FourLampCapableDriver) {
+        _logEvent(
+          LogEvent(
+            severity: LogSeverity.info,
+            type: LogEventType.command,
+            message: 'Four-lamp startup is only supported for Panasonic',
+            projectorIp: node.ipAddress,
+            projectorName: node.name,
+            nodeId: node.id,
+          ),
+        );
+        continue;
+      }
+      try {
+        await (driver as FourLampCapableDriver).igniteAllLamps(
+          node,
+          servicePassword: servicePassword,
+          onProgress: (message) {
+            if (_isOver(project)) return;
+            _logEvent(
+              LogEvent(
+                severity: LogSeverity.info,
+                type: LogEventType.command,
+                message: message,
+                projectorIp: node.ipAddress,
+                projectorName: node.name,
+                nodeId: node.id,
+              ),
+            );
+          },
+        );
+        if (_isOver(project)) return;
+        await _pollSingleProjector(
+          node,
+          _telemetryConcurrencyFor(state.length),
+        );
+      } catch (e) {
+        if (_isOver(project)) return;
+        _logEvent(
+          LogEvent(
+            severity: LogSeverity.error,
+            type: LogEventType.command,
+            message: 'Four-lamp startup failed: $e',
+            projectorIp: node.ipAddress,
+            projectorName: node.name,
+            nodeId: node.id,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>> readChristieKeystone(
+    ProjectorNode node,
+    String code,
+  ) =>
+      (_driverRegistry.forNode(node) as ChristieDriver).readKeystone(node, code);
+
+  Future<bool> setChristieKeystone(
+    ProjectorNode node,
+    String code,
+    Map<String, int> values,
+  ) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      return false;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver).setKeystone(
+      target,
+      code,
+      values,
+    );
+  }
+
+  Future<Map<String, dynamic>> readChristieMenu(
+    ProjectorNode node,
+    String code,
+  ) => (_driverRegistry.forNode(node) as ChristieDriver).readMenu(node, code);
+
+  Future<Map<String, dynamic>> readChristieControl(
+    ProjectorNode node,
+    String code,
+  ) =>
+      (_driverRegistry.forNode(node) as ChristieDriver).readControl(node, code);
+
+  Future<bool> setChristieControl(
+    ProjectorNode node,
+    String code,
+    Object? value,
+  ) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      return false;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver).setControl(
+      target,
+      code,
+      value,
+    );
+  }
+
+  Future<List<int>> freeChristieWarpSlots(
+    ProjectorNode node, {
+    bool live = false,
+  }) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) return [];
+    return (_driverRegistry.forNode(target) as ChristieDriver).freeWarpSlots(
+      target,
+      live: live,
+    );
+  }
+
+  Future<void> applyChristieWarpMap(
+    ProjectorNode node,
+    ChristieWarpMap map,
+    int slot,
+    String name, {
+    bool live = false,
+  }) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      throw StateError('Christie unavailable.');
+    }
+    await (_driverRegistry.forNode(target) as ChristieDriver).applyWarpMap(
+      target,
+      map,
+      slot,
+      name,
+      live: live,
+    );
+  }
+
+  Future<ChristieSettingsResult> applyChristieSettings(
+    ProjectorNode target, {
+    ChristieNetworkSettings? network,
+  }) async {
+    final current = _currentEndpoint(target);
+    if (current == null ||
+        current.brand != ProjectorBrand.christie ||
+        (network != null &&
+            (network.error != null ||
+                state.any(
+                  (n) => n.id != current.id && n.ipAddress == network.ip,
+                )))) {
+      return ChristieSettingsResult.rejected;
+    }
+    final driver = _driverRegistry.forNode(current) as ChristieDriver;
+    final project = _projectGeneration;
+    final result = network == null
+        ? await driver.factoryReset(current)
+        : await driver.changeNetwork(current, network);
+    if (_isOver(project)) return ChristieSettingsResult.rejected;
+    _logEvent(
+      LogEvent(
+        severity: result == ChristieSettingsResult.accepted
+            ? LogSeverity.info
+            : LogSeverity.warning,
+        type: LogEventType.command,
+        message:
+            '${network == null ? 'Factory reset' : 'Change IP to ${network.ip}'}: ${result.name}',
+        projectorIp: current.ipAddress,
+        projectorName: current.name,
+        nodeId: current.id,
+      ),
+    );
+    if (result != ChristieSettingsResult.rejected &&
+        network != null &&
+        _currentEndpoint(current) != null) {
+      updateNode(
+        current.id,
+        network.ip,
+        current.port,
+        current.login,
+        current.password,
+        brand: current.brand,
+      );
+    }
+    return result;
   }
 
   void selectNodeOnDown(String id, {bool multiSelect = false}) {

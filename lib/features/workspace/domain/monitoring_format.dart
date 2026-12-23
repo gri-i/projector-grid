@@ -21,6 +21,7 @@ String powerLabel(PowerStatus s) => switch (s) {
   PowerStatus.turningOn => 'Warming up',
   PowerStatus.cooling => 'Cooling',
   PowerStatus.standby => 'Standby',
+  PowerStatus.unknown => 'Unknown',
 };
 
 String shutterLabel(ShutterStatus s) =>

@@ -1,0 +1,1131 @@
+[
+  {
+    "jsonrpc": "2.0",
+    "method": "control:notify",
+    "params": {
+      "code": "PWR",
+      "enabled": true,
+      "list": [
+        {
+          "idx": 0,
+          "text": "Режим ожидания"
+        },
+        {
+          "idx": 1,
+          "text": "Вкл."
+        },
+        {
+          "enabled": false,
+          "idx": 10,
+          "text": "Охлаждение"
+        },
+        {
+          "enabled": false,
+          "idx": 11,
+          "text": "Прогрев"
+        }
+      ],
+      "value": 1
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "control:notify",
+    "params": {
+      "code": "SHU",
+      "enabled": true,
+      "list": [
+        {
+          "idx": 0,
+          "text": "Открыто"
+        },
+        {
+          "idx": 1,
+          "text": "Закрыто"
+        }
+      ],
+      "value": 1
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "control:notify",
+    "params": {
+      "code": "SIN",
+      "enabled": true,
+      "list": [
+        {
+          "enabled": false,
+          "idx": 0,
+          "text": "None"
+        },
+        {
+          "idx": 1,
+          "text": "One-Port HDMI0"
+        },
+        {
+          "idx": 2,
+          "text": "One-Port HDMI1"
+        },
+        {
+          "idx": 3,
+          "text": "One-Port VOM-HDMI"
+        },
+        {
+          "idx": 4,
+          "text": "One-Port VOM-DP0"
+        },
+        {
+          "idx": 5,
+          "text": "One-Port VOM-DP1"
+        },
+        {
+          "idx": 6,
+          "text": "One-Port DP0"
+        },
+        {
+          "idx": 7,
+          "text": "One-Port DP1"
+        },
+        {
+          "idx": 8,
+          "text": "One-Port SDI0"
+        },
+        {
+          "idx": 9,
+          "text": "One-Port SDI1"
+        },
+        {
+          "idx": 10,
+          "text": "One-Port SDI2"
+        },
+        {
+          "idx": 11,
+          "text": "One-Port SDI3"
+        },
+        {
+          "idx": 12,
+          "text": "Christie Link [A]"
+        },
+        {
+          "idx": 13,
+          "text": "Christie Link [B]"
+        }
+      ],
+      "value": 1
+    }
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "video:notifyInputInfo",
+    "params": [
+      {
+        "active": true,
+        "idx": 1,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 1,
+          "rows": 1
+        },
+        "name": "One-Port HDMI0",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 10,
+        "signalTypeStr": "HDMI",
+        "subImages": [
+          {
+            "input": 1,
+            "present": false,
+            "slot": 0
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 2,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 2,
+          "rows": 1
+        },
+        "name": "One-Port HDMI1",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 10,
+        "signalTypeStr": "HDMI",
+        "subImages": [
+          {
+            "input": 2,
+            "present": false,
+            "slot": 0
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 3,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 3,
+          "rows": 1
+        },
+        "name": "One-Port VOM-HDMI",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 10,
+        "signalTypeStr": "HDMI",
+        "subImages": [
+          {
+            "input": 3,
+            "present": false,
+            "slot": 5
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 4,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 4,
+          "rows": 1
+        },
+        "name": "One-Port VOM-DP0",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 23,
+        "signalTypeStr": "DisplayPort",
+        "subImages": [
+          {
+            "input": 3,
+            "present": false,
+            "slot": 5
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 5,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 5,
+          "rows": 1
+        },
+        "name": "One-Port VOM-DP1",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 23,
+        "signalTypeStr": "DisplayPort",
+        "subImages": [
+          {
+            "input": 4,
+            "present": false,
+            "slot": 5
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 6,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 6,
+          "rows": 1
+        },
+        "name": "One-Port DP0",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 23,
+        "signalTypeStr": "DisplayPort",
+        "subImages": [
+          {
+            "input": 1,
+            "present": false,
+            "slot": 2
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 7,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 7,
+          "rows": 1
+        },
+        "name": "One-Port DP1",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 23,
+        "signalTypeStr": "DisplayPort",
+        "subImages": [
+          {
+            "input": 2,
+            "present": false,
+            "slot": 2
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 8,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 8,
+          "rows": 1
+        },
+        "name": "One-Port SDI0",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 12,
+        "signalTypeStr": "SDI",
+        "subImages": [
+          {
+            "input": 1,
+            "present": false,
+            "slot": 1
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 9,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 9,
+          "rows": 1
+        },
+        "name": "One-Port SDI1",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 12,
+        "signalTypeStr": "SDI",
+        "subImages": [
+          {
+            "input": 2,
+            "present": false,
+            "slot": 1
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 10,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 10,
+          "rows": 1
+        },
+        "name": "One-Port SDI2",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 12,
+        "signalTypeStr": "SDI",
+        "subImages": [
+          {
+            "input": 3,
+            "present": false,
+            "slot": 1
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 11,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 11,
+          "rows": 1
+        },
+        "name": "One-Port SDI3",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 12,
+        "signalTypeStr": "SDI",
+        "subImages": [
+          {
+            "input": 4,
+            "present": false,
+            "slot": 1
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 12,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 12,
+          "rows": 1
+        },
+        "name": "Christie Link [A]",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 27,
+        "signalTypeStr": "Christie Link",
+        "subImages": [
+          {
+            "input": 1,
+            "present": false,
+            "slot": 3
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      },
+      {
+        "active": false,
+        "idx": 13,
+        "imageType": 3,
+        "internal": {
+          "cols": 1,
+          "masks": [],
+          "planeId": 13,
+          "rows": 1
+        },
+        "name": "Christie Link [B]",
+        "path": "",
+        "portConfig": 1,
+        "res": "0x0",
+        "signalType": 27,
+        "signalTypeStr": "Christie Link",
+        "subImages": [
+          {
+            "input": 3,
+            "present": false,
+            "slot": 3
+          }
+        ],
+        "thumbH": 0,
+        "thumbW": 0,
+        "vFreq": "0.00Hz"
+      }
+    ]
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "status:notifyGroupSummary",
+    "params": [
+      {
+        "group": "ALRM",
+        "icon": "status/ALRM",
+        "name": "Аварийные сигналы",
+        "status": 1
+      },
+      {
+        "group": "CONF",
+        "icon": "status/CONF",
+        "name": "Конфигурация",
+        "status": 0
+      },
+      {
+        "group": "SYST",
+        "icon": "status/SYST",
+        "name": "Система",
+        "status": 1
+      },
+      {
+        "group": "LGHT",
+        "icon": "status/LGHT",
+        "name": "Данные лазера",
+        "status": 0
+      },
+      {
+        "group": "COOL",
+        "icon": "status/COOL",
+        "name": "Охлаждение",
+        "status": 0
+      },
+      {
+        "group": "TEMP",
+        "icon": "status/TEMP",
+        "name": "Температура",
+        "status": 0
+      },
+      {
+        "group": "SIGN",
+        "icon": "status/SIGN",
+        "name": "Сигнал",
+        "status": 0
+      },
+      {
+        "group": "VERS",
+        "icon": "status/VERS",
+        "name": "Версии",
+        "status": 0
+      },
+      {
+        "group": "SERI",
+        "icon": "status/SERI",
+        "name": "Последовательные порты",
+        "status": 0
+      }
+    ]
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "status:notifyAlarms",
+    "params": [
+      {
+        "desc": "Двигатель объектива, зумирование",
+        "group": "SYST",
+        "idx": 7,
+        "status": 1,
+        "value": "Неоткалибровано"
+      },
+      {
+        "desc": "Идентификатор объектива",
+        "group": "SYST",
+        "idx": 29,
+        "status": 1,
+        "value": "Не обнаружено"
+      }
+    ]
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "status:notifyItems",
+    "params": [
+      {
+        "desc": "HDMI Port 1",
+        "group": "SIGN",
+        "idx": 5001,
+        "status": 0,
+        "value": "HDMI (нет сигнала)"
+      },
+      {
+        "desc": "HDMI Port 2",
+        "group": "SIGN",
+        "idx": 5002,
+        "status": 0,
+        "value": "HDMI (нет сигнала)"
+      },
+      {
+        "desc": "HDMI Port 3",
+        "group": "SIGN",
+        "idx": 5017,
+        "status": 0,
+        "value": "HDMI (нет сигнала)"
+      },
+      {
+        "desc": "SDI Port 1",
+        "group": "SIGN",
+        "idx": 5003,
+        "status": 0,
+        "value": "SDI (нет сигнала)"
+      },
+      {
+        "desc": "SDI Port 2",
+        "group": "SIGN",
+        "idx": 5004,
+        "status": 0,
+        "value": "SDI (нет сигнала)"
+      },
+      {
+        "desc": "SDI Port 3",
+        "group": "SIGN",
+        "idx": 5005,
+        "status": 0,
+        "value": "SDI (нет сигнала)"
+      },
+      {
+        "desc": "SDI Port 4",
+        "group": "SIGN",
+        "idx": 5006,
+        "status": 0,
+        "value": "SDI (нет сигнала)"
+      },
+      {
+        "desc": "DP Port 1",
+        "group": "SIGN",
+        "idx": 5007,
+        "status": 0,
+        "value": "DisplayPort (нет сигнала)"
+      },
+      {
+        "desc": "DP Port 2",
+        "group": "SIGN",
+        "idx": 5008,
+        "status": 0,
+        "value": "DisplayPort (нет сигнала)"
+      },
+      {
+        "desc": "DP Port 3",
+        "group": "SIGN",
+        "idx": 5018,
+        "status": 0,
+        "value": "DisplayPort (нет сигнала)"
+      },
+      {
+        "desc": "DP Port 4",
+        "group": "SIGN",
+        "idx": 5019,
+        "status": 0,
+        "value": "DisplayPort (нет сигнала)"
+      },
+      {
+        "desc": "CVOF Port 1",
+        "group": "SIGN",
+        "idx": 5010,
+        "status": 0,
+        "value": "Christie Link"
+      },
+      {
+        "desc": "CVOF Port 2",
+        "group": "SIGN",
+        "idx": 5011,
+        "status": 0,
+        "value": "Christie Link"
+      },
+      {
+        "desc": "CVOF Port 3",
+        "group": "SIGN",
+        "idx": 5012,
+        "status": 0,
+        "value": "Christie Link"
+      },
+      {
+        "desc": "CVOF Port 4",
+        "group": "SIGN",
+        "idx": 5013,
+        "status": 0,
+        "value": "Christie Link"
+      },
+      {
+        "desc": "SDVoE Port",
+        "group": "SIGN",
+        "idx": 5014,
+        "status": 0,
+        "value": "Неприменимо"
+      },
+      {
+        "desc": "Вход HDBaseT",
+        "group": "SIGN",
+        "idx": 5015,
+        "status": 0,
+        "value": "Неприменимо"
+      },
+      {
+        "desc": "Соединение SDVoE",
+        "group": "SIGN",
+        "idx": 53,
+        "status": 0,
+        "value": "Неприменимо"
+      },
+      {
+        "desc": "Частота на выходе",
+        "group": "SIGN",
+        "idx": 50,
+        "status": 0,
+        "value": "Неприменимо"
+      },
+      {
+        "desc": "покадровая синхронизация вкл.",
+        "group": "SIGN",
+        "idx": 51,
+        "status": 0,
+        "value": "Неприменимо"
+      },
+      {
+        "desc": "ChristieLink-1",
+        "group": "SIGN",
+        "idx": 5020,
+        "status": 0,
+        "value": "Готово к подключению"
+      },
+      {
+        "desc": "ChristieLink-2",
+        "group": "SIGN",
+        "idx": 5021,
+        "status": 0,
+        "value": "Готово к подключению"
+      }
+    ]
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "status:notifyItems",
+    "params": [
+      {
+        "desc": "Температура на входе воздуха (темп. 2)",
+        "group": "TEMP",
+        "idx": 2,
+        "status": 0,
+        "value": "12 °C"
+      },
+      {
+        "desc": "Главная управляющая плата, температура",
+        "group": "TEMP",
+        "idx": 4,
+        "status": 0,
+        "value": "37 °C"
+      },
+      {
+        "desc": "Блок масштабирования устройства обработки изображений, температура",
+        "group": "TEMP",
+        "idx": 6,
+        "status": 0,
+        "value": "44 °C"
+      },
+      {
+        "desc": "красный форматер , темп.",
+        "group": "TEMP",
+        "idx": 10,
+        "status": 0,
+        "value": "61 °C"
+      },
+      {
+        "desc": "Температура гидромодуля DMD",
+        "group": "TEMP",
+        "idx": 11,
+        "status": 0,
+        "value": "15 °C"
+      },
+      {
+        "desc": "зелёный форматер, темп.",
+        "group": "TEMP",
+        "idx": 12,
+        "status": 0,
+        "value": "62 °C"
+      },
+      {
+        "desc": "синий форматер, темп.",
+        "group": "TEMP",
+        "idx": 14,
+        "status": 0,
+        "value": "48 °C"
+      },
+      {
+        "desc": "Плата автоматики, темп.",
+        "group": "TEMP",
+        "idx": 20,
+        "status": 0,
+        "value": "42 °C"
+      },
+      {
+        "desc": "Главная управляющая плата, FPGA, температура",
+        "group": "TEMP",
+        "idx": 29,
+        "status": 0,
+        "value": "49 °C"
+      },
+      {
+        "desc": "Температура FPGA модуля параметров переменных",
+        "group": "TEMP",
+        "idx": 123,
+        "status": 0,
+        "value": "38 °C"
+      },
+      {
+        "desc": "Температура источника питания",
+        "group": "TEMP",
+        "idx": 124,
+        "status": 0,
+        "value": "63 °C"
+      },
+      {
+        "desc": "Температура привода",
+        "group": "TEMP",
+        "idx": 126,
+        "status": 0,
+        "value": "39 °C"
+      },
+      {
+        "desc": "Температура SSPWBD",
+        "group": "TEMP",
+        "idx": 127,
+        "status": 0,
+        "value": "34 °C"
+      }
+    ]
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "status:notifyItems",
+    "params": [
+      {
+        "desc": "Часы работы проектора",
+        "group": "SYST",
+        "idx": 0,
+        "status": 0,
+        "value": "1583:28 (ч:м)"
+      },
+      {
+        "desc": "Diffuser Hours",
+        "group": "SYST",
+        "idx": 226,
+        "status": 0,
+        "value": "1579.1"
+      },
+      {
+        "desc": "Поперечное / продольное вращение",
+        "group": "SYST",
+        "idx": 1,
+        "status": 0,
+        "value": "0.00 / 90.00"
+      },
+      {
+        "desc": "Двигатель объектива, по горизонтали",
+        "group": "SYST",
+        "idx": 5,
+        "status": 0,
+        "value": "Откалибровано"
+      },
+      {
+        "desc": "Двигатель объектива, по вертикали",
+        "group": "SYST",
+        "idx": 6,
+        "status": 0,
+        "value": "Откалибровано"
+      },
+      {
+        "desc": "Двигатель объектива, зумирование",
+        "group": "SYST",
+        "idx": 7,
+        "status": 1,
+        "value": "Неоткалибровано"
+      },
+      {
+        "desc": "Двигатель объектива, фокусировка",
+        "group": "SYST",
+        "idx": 8,
+        "status": 0,
+        "value": "Откалибровано"
+      },
+      {
+        "desc": "Интегрированная самодиагностика",
+        "group": "SYST",
+        "idx": 9,
+        "status": 0,
+        "value": "Неприменимо"
+      },
+      {
+        "desc": "Плата идентификатора системы",
+        "group": "SYST",
+        "idx": 10,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Плата автоматики",
+        "group": "SYST",
+        "idx": 11,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Встроенный дисплей",
+        "group": "SYST",
+        "idx": 12,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Блок питания",
+        "group": "SYST",
+        "idx": 13,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Источник питания, входное напряжение",
+        "group": "SYST",
+        "idx": 27,
+        "status": 0,
+        "value": "229.00V"
+      },
+      {
+        "desc": "Идентификатор объектива",
+        "group": "SYST",
+        "idx": 29,
+        "status": 1,
+        "value": "Не обнаружено"
+      },
+      {
+        "desc": "Главная управляющая плата",
+        "group": "SYST",
+        "idx": 30,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Плата модуля параметров переменных",
+        "group": "SYST",
+        "idx": 145,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Блок форматирования - красный",
+        "group": "SYST",
+        "idx": 50,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Блок форматирования - зеленый",
+        "group": "SYST",
+        "idx": 51,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Блок форматирования - синий",
+        "group": "SYST",
+        "idx": 52,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Блок питания",
+        "group": "SYST",
+        "idx": 204,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Источник питания, выходное напряжение",
+        "group": "SYST",
+        "idx": 32,
+        "status": 0,
+        "value": " 54.01V"
+      },
+      {
+        "desc": "Выходной ток источника питания",
+        "group": "SYST",
+        "idx": 96,
+        "status": 0,
+        "value": " 18.00A"
+      },
+      {
+        "desc": "Плата LED-индикаторов состояния",
+        "group": "SYST",
+        "idx": 46,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Затвор",
+        "group": "SYST",
+        "idx": 58,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Поворот диффузор",
+        "group": "SYST",
+        "idx": 100,
+        "status": 0,
+        "value": "6980 об./мин."
+      },
+      {
+        "desc": "Модуль Photon",
+        "group": "SYST",
+        "idx": 144,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "SSPWBD",
+        "group": "SYST",
+        "idx": 207,
+        "status": 0,
+        "value": "OK"
+      },
+      {
+        "desc": "Состояние привода",
+        "group": "SYST",
+        "idx": 208,
+        "status": 0,
+        "value": "00000000"
+      },
+      {
+        "desc": "Привод для СЗД",
+        "group": "SYST",
+        "idx": 209,
+        "status": 0,
+        "value": "0.88"
+      },
+      {
+        "desc": "E-конвергенция к синхронизации светового двигателя",
+        "group": "SYST",
+        "idx": 217,
+        "status": 0,
+        "value": "OK"
+      }
+    ]
+  },
+  {
+    "jsonrpc": "2.0",
+    "method": "status:notifyItems",
+    "params": [
+      {
+        "desc": "Профиль оборотов вентилятора",
+        "group": "COOL",
+        "idx": 125,
+        "status": 0,
+        "value": "Стандарт"
+      },
+      {
+        "desc": "Вентилятор Cave (Fan 102)",
+        "group": "COOL",
+        "idx": 6,
+        "status": 0,
+        "value": "3000 об./мин."
+      },
+      {
+        "desc": "Оптический блок (Fan 3)",
+        "group": "COOL",
+        "idx": 45,
+        "status": 0,
+        "value": "4770 об./мин."
+      },
+      {
+        "desc": "Синий вентилятор LOS (Fan 4)",
+        "group": "COOL",
+        "idx": 3,
+        "status": 0,
+        "value": "3600 об./мин."
+      },
+      {
+        "desc": "Вентилятор А радиатора 1 (Fan 6)",
+        "group": "COOL",
+        "idx": 55,
+        "status": 0,
+        "value": "1470 об./мин."
+      },
+      {
+        "desc": "Вентилятор B радиатора 1 (Fan 7)",
+        "group": "COOL",
+        "idx": 56,
+        "status": 0,
+        "value": "1470 об./мин."
+      },
+      {
+        "desc": "Вентилятор C радиатора 1 (Fan 8)",
+        "group": "COOL",
+        "idx": 57,
+        "status": 0,
+        "value": "1680 об./мин."
+      },
+      {
+        "desc": "Передний датчик расхода системы жидкостного охлаждения",
+        "group": "COOL",
+        "idx": 12,
+        "status": 0,
+        "value": "Вкл."
+      },
+      {
+        "desc": "Передний насос системы жидкостного охлаждения",
+        "group": "COOL",
+        "idx": 99,
+        "status": 0,
+        "value": "7020 об./мин."
+      },
+      {
+        "desc": "Задний датчик расхода системы жидкостного охлаждения",
+        "group": "COOL",
+        "idx": 123,
+        "status": 0,
+        "value": "Вкл."
+      },
+      {
+        "desc": "Задний насос системы жидкостного охлаждения",
+        "group": "COOL",
+        "idx": 124,
+        "status": 0,
+        "value": "7050 об./мин."
+      },
+      {
+        "desc": "Вентилятор источника питания",
+        "group": "COOL",
+        "idx": 47,
+        "status": 0,
+        "value": "3600 об./мин."
+      }
+    ]
+  },
+  {
+    "params": [
+      {
+        "desc": "Модель проектора",
+        "group": "CONF",
+        "idx": 0,
+        "status": 0,
+        "value": "Christie M 4K25 RGB"
+      }
+    ],
+    "method": "status:notifyItems",
+    "jsonrpc": "2.0"
+  }
+]

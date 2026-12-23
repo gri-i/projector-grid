@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -120,6 +121,20 @@ class AppSettings {
   /// bar stops announcing it. A newer release is announced again.
   final String? skippedUpdateVersion;
 
+  /// Open a pinned local `.pgrid` project automatically on startup instead of
+  /// showing the Projects screen.
+  final bool openProjectOnStartup;
+  final String startupProjectPath;
+
+  static bool isLocalProject(String path) {
+    if (!path.toLowerCase().endsWith('.pgrid') || path.contains('\x00')) {
+      return false;
+    }
+    return Platform.isWindows
+        ? RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path)
+        : path.startsWith('/') && !path.startsWith('//');
+  }
+
   const AppSettings({
     this.pollingIntervalSeconds = defaultPollingIntervalSeconds,
     this.themeMode = ThemeMode.dark,
@@ -156,6 +171,8 @@ class AppSettings {
     this.networkSetupInterface,
     this.checkForUpdatesAtStartup = true,
     this.skippedUpdateVersion,
+    this.openProjectOnStartup = false,
+    this.startupProjectPath = '',
   });
 
   AppSettings copyWith({
@@ -196,6 +213,8 @@ class AppSettings {
     bool? checkForUpdatesAtStartup,
     String? skippedUpdateVersion,
     bool clearSkippedUpdateVersion = false,
+    bool? openProjectOnStartup,
+    String? startupProjectPath,
   }) {
     return AppSettings(
       pollingIntervalSeconds:
@@ -243,6 +262,8 @@ class AppSettings {
       skippedUpdateVersion: clearSkippedUpdateVersion
           ? null
           : (skippedUpdateVersion ?? this.skippedUpdateVersion),
+      openProjectOnStartup: openProjectOnStartup ?? this.openProjectOnStartup,
+      startupProjectPath: startupProjectPath ?? this.startupProjectPath,
     );
   }
 
@@ -285,6 +306,8 @@ class AppSettings {
     'networkSetupInterface': networkSetupInterface,
     'checkForUpdatesAtStartup': checkForUpdatesAtStartup,
     'skippedUpdateVersion': skippedUpdateVersion,
+    'openProjectOnStartup': openProjectOnStartup,
+    'startupProjectPath': startupProjectPath,
   };
 
   /// Each key is read on its own ([LenientJson]): a value of the wrong type
@@ -387,6 +410,8 @@ class AppSettings {
         final String s when s.isNotEmpty => s,
         _ => null,
       },
+      openProjectOnStartup: j.readBool('openProjectOnStartup', false),
+      startupProjectPath: j.readString('startupProjectPath', ''),
     );
   }
 
@@ -440,6 +465,20 @@ class AppSettingsNotifier extends _$AppSettingsNotifier {
     );
     state = state.copyWith(pollingIntervalSeconds: clamped);
     _save(state);
+  }
+
+  bool setStartupProject(bool enabled, String path) {
+    if (enabled && !AppSettings.isLocalProject(path)) return false;
+    if (enabled == state.openProjectOnStartup &&
+        path == state.startupProjectPath) {
+      return true;
+    }
+    state = state.copyWith(
+      openProjectOnStartup: enabled,
+      startupProjectPath: path,
+    );
+    _save(state);
+    return true;
   }
 
   void setThemeMode(ThemeMode mode) {

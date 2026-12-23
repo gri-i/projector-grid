@@ -6,10 +6,45 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import '../../features/workspace/domain/warp_codec.dart';
+import 'panasonic_inputs.dart';
+import 'projector_probe_result.dart';
 
-enum ProbeResult { online, unauthorized, offline, unprotected }
+export 'projector_probe_result.dart';
 
 class PanasonicProtocolService {
+  // Connections are per request. Keep only live handles so a project switch
+  // can interrupt a handshake, a read or a web control workflow.
+  final _sockets = <Socket>{};
+  final _clients = <HttpClient>{};
+  bool _disposed = false;
+  bool get disposed => _disposed;
+
+  void dispose() {
+    _disposed = true;
+    for (final socket in _sockets) {
+      socket.destroy();
+    }
+    for (final client in _clients) {
+      client.close(force: true);
+    }
+    _sockets.clear();
+    _clients.clear();
+  }
+
+  Future<Socket> _connect(
+    String ip,
+    int port, {
+    required Duration timeout,
+  }) async {
+    if (_disposed) throw const SocketException('Project closed');
+    final socket = await Socket.connect(ip, port, timeout: timeout);
+    if (_disposed) {
+      socket.destroy();
+      throw const SocketException('Project closed');
+    }
+    _sockets.add(socket);
+    return socket;
+  }
   /// Runs [tasks] with at most [concurrency] of them in flight at once,
   /// returning results in the same order as [tasks]. A fixed-size pool of
   /// workers each pull the next unstarted task off the shared queue as soon
@@ -269,7 +304,10 @@ class PanasonicProtocolService {
   /// handshake/auth sentinel, or a projector `ERxxx` code. The `'Error:'`
   /// sentinels start with a lowercase `r`, so the `ER` code pattern never
   /// catches them — both must be checked.
+  static bool isFailureResponse(String response) => _isFailureResponse(response);
+
   static bool _isFailureResponse(String response) =>
+      response.isEmpty ||
       response == 'Timeout' ||
       response.startsWith('Error:') ||
       isErrorCode(response);
@@ -496,5 +534,621 @@ class PanasonicProtocolService {
 
     final status = isProtected ? ProbeResult.online : ProbeResult.unprotected;
     return (status, telemetry);
+  }
+
+  Future<ProbeResult> probeProjectorStatus(
+    String ip,
+    int port,
+    String login,
+    String password,
+  ) async {
+    final (response, isProtected) = await _sendSingleCommandEx(
+      ip,
+      port,
+      login,
+      password,
+      'QID',
+    );
+    if (response == 'Error: Unrecognized Auth Token' || response == 'ERRA') {
+      return ProbeResult.unauthorized;
+    }
+    if (_isFailureResponse(response)) return ProbeResult.offline;
+    return isProtected ? ProbeResult.online : ProbeResult.unprotected;
+  }
+
+  Future<String> querySignal(
+    String ip,
+    int port,
+    String login,
+    String password,
+  ) => _sendSingleCommand(ip, port, login, password, 'QVX:NSGS1');
+
+  /// Reads PJLink error status independently of the Panasonic NTCONTROL
+  /// telemetry channel. PJLink uses TCP 4352 and may require MD5 auth.
+  Future<String> queryPjlinkErrors(
+    String ip,
+    String password, {
+    int port = 4352,
+  }) async {
+    final response = await _queryPjlink(ip, password, '%1ERST ?', port: port);
+    final match = RegExp(r'^%1ERST=([012]{6})$').firstMatch(response);
+    if (match != null) return _decodePjlinkErrors(match.group(1)!);
+    return response.startsWith('N/A')
+        ? response
+        : 'N/A (PJLink response: $response)';
+  }
+
+  Future<PanasonicInputs?> queryInputs(
+    String ip,
+    String password, {
+    int port = 4352,
+  }) async {
+    var protocolClass = 2;
+    var response = await _queryPjlink(ip, password, '%2INST ?', port: port);
+    var ids = _inputIds(response, protocolClass);
+    if (ids.isEmpty &&
+        response != 'N/A (PJLink auth failed)' &&
+        response != 'N/A (PJLink unavailable)') {
+      protocolClass = 1;
+      response = await _queryPjlink(ip, password, '%1INST ?', port: port);
+      ids = _inputIds(response, protocolClass);
+    }
+    if (ids.isEmpty) return null;
+
+    final inputs = <PanasonicInput>[];
+    for (var start = 0; start < ids.length; start += 4) {
+      if (_disposed) return null;
+      inputs.addAll(
+        await Future.wait(
+          ids.skip(start).take(4).map((id) async {
+            final name = protocolClass == 2
+                ? await _queryPjlink(ip, password, '%2INNM ?$id', port: port)
+                : '';
+            final label = name.startsWith('%2INNM=')
+                ? name.substring(7).trim()
+                : '';
+            final named =
+                label.isNotEmpty && !RegExp(r'^ERR[1-4]$').hasMatch(label);
+            const families = [
+              'RGB',
+              'Video',
+              'Digital',
+              'Storage',
+              'Network',
+              'Internal',
+            ];
+            return PanasonicInput(
+              id,
+              named
+                  ? label.replaceFirstMapped(
+                      RegExp(r'^(HDMI|SDI)(\d+)$', caseSensitive: false),
+                      (match) => '${match[1]!.toUpperCase()} ${match[2]}',
+                    )
+                  : '${families[int.parse(id[0]) - 1]} ${id[1]}',
+              named: named,
+            );
+          }),
+        ),
+      );
+    }
+    final current = await readInput(ip, password, protocolClass, port: port);
+    return PanasonicInputs(
+      protocolClass: protocolClass,
+      inputs: inputs,
+      current: current,
+    );
+  }
+
+  List<String> _inputIds(String response, int protocolClass) {
+    if (!response.startsWith('%${protocolClass}INST=')) return [];
+    final valid = RegExp(
+      protocolClass == 2 ? r'^[1-6][1-9A-Z]$' : r'^[1-5][1-9]$',
+    );
+    final ids = response.substring(7).trim().split(RegExp(r'\s+'));
+    return ids.every(valid.hasMatch) ? ids.toSet().toList() : [];
+  }
+
+  Future<String?> readInput(
+    String ip,
+    String password,
+    int protocolClass, {
+    int port = 4352,
+  }) async {
+    final response = await _queryPjlink(
+      ip,
+      password,
+      '%${protocolClass}INPT ?',
+      port: port,
+    );
+    final match = RegExp(r'^%[12]INPT=([1-6][1-9A-Z])$').firstMatch(response);
+    return match?.group(1);
+  }
+
+  Future<bool> selectInput(
+    String ip,
+    String password,
+    int protocolClass,
+    String id, {
+    int port = 4352,
+  }) async {
+    if (protocolClass != 1 && protocolClass != 2) return false;
+    if (!RegExp(protocolClass == 2 ? r'^[1-6][1-9A-Z]$' : r'^[1-5][1-9]$')
+        .hasMatch(id)) {
+      return false;
+    }
+    final response = await _queryPjlink(
+      ip,
+      password,
+      '%${protocolClass}INPT $id',
+      port: port,
+    );
+    return response == '%${protocolClass}INPT=OK';
+  }
+
+  Future<String> _queryPjlink(
+    String ip,
+    String password,
+    String query, {
+    required int port,
+  }) async {
+    Socket? socket;
+    try {
+      socket = await _connect(ip, port, timeout: const Duration(seconds: 2));
+
+      final buffer = StringBuffer();
+      final lines = <String>[];
+      Completer<void>? lineAvailable;
+
+      void pumpLines() {
+        var text = buffer.toString();
+        var index = text.indexOf('\r');
+        while (index >= 0) {
+          lines.add(text.substring(0, index).trim());
+          text = text.substring(index + 1);
+          index = text.indexOf('\r');
+        }
+        buffer
+          ..clear()
+          ..write(text);
+        if (lines.isNotEmpty &&
+            lineAvailable != null &&
+            !lineAvailable!.isCompleted) {
+          lineAvailable!.complete();
+        }
+      }
+
+      Future<String> readLine(Duration timeout) async {
+        pumpLines();
+        if (lines.isEmpty) {
+          lineAvailable = Completer<void>();
+          await Future.any([
+            lineAvailable!.future,
+            Future<void>.delayed(timeout),
+          ]);
+          lineAvailable = null;
+        }
+        return lines.isEmpty ? '' : lines.removeAt(0);
+      }
+
+      socket
+          .cast<List<int>>()
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .listen(
+            (text) {
+              buffer.write(text);
+              pumpLines();
+            },
+            onError: (Object _) {
+              if (lineAvailable != null && !lineAvailable!.isCompleted) {
+                lineAvailable!.complete();
+              }
+            },
+            onDone: () {
+              if (lineAvailable != null && !lineAvailable!.isCompleted) {
+                lineAvailable!.complete();
+              }
+            },
+          );
+
+      final greeting = await readLine(const Duration(seconds: 2));
+      if (greeting.isEmpty) return 'N/A (PJLink timeout)';
+
+      var command = '$query\r';
+      if (greeting.startsWith('PJLINK 1')) {
+        final parts = greeting.split(RegExp(r'\s+'));
+        if (parts.length < 3) return 'N/A (PJLink bad greeting)';
+        final challenge = parts[2];
+        final digest = md5
+            .convert(utf8.encode(challenge + password))
+            .toString();
+        command = '$digest$query\r';
+      }
+
+      if (_disposed) return 'N/A (PJLink unavailable)';
+      socket.write(command);
+      await socket.flush();
+
+      var response = '';
+      final deadline = DateTime.now().add(const Duration(seconds: 2));
+      while (DateTime.now().isBefore(deadline)) {
+        final remaining = deadline.difference(DateTime.now());
+        final line = await readLine(remaining);
+        if (line.isEmpty) break;
+        if (line.startsWith('${query.substring(0, 6)}=') ||
+            line.startsWith('PJLINK ERRA')) {
+          response = line;
+          break;
+        }
+        response = line;
+      }
+
+      if (response.isEmpty) return 'N/A (PJLink timeout)';
+      if (response.startsWith('PJLINK ERRA')) return 'N/A (PJLink auth failed)';
+      return response;
+    } catch (_) {
+      return 'N/A (PJLink unavailable)';
+    } finally {
+      _sockets.remove(socket);
+      socket?.destroy();
+    }
+  }
+
+  String _decodePjlinkErrors(String mask) {
+    final labels = [
+      'Fan',
+      'Light source',
+      'Temperature',
+      'Cover',
+      'Filter',
+      'Other',
+    ];
+    final parts = <String>[];
+    for (var i = 0; i < labels.length; i += 1) {
+      final value = mask[i];
+      if (value == '1') {
+        parts.add('${labels[i]} warning');
+      } else if (value == '2') {
+        parts.add('${labels[i]} error');
+      }
+    }
+    return parts.isEmpty ? 'NO ERRORS' : parts.join('; ');
+  }
+
+  /// Executes the Panasonic four-lamp startup flow, including the reset
+  /// wizard exposed by Web Control. [servicePassword] is used only in memory.
+  Future<Map<String, dynamic>> igniteAllLamps(
+    String ip,
+    int port,
+    String login,
+    String password, {
+    String servicePassword = '',
+    int webPort = 80,
+    void Function(String message)? onProgress,
+  }) async {
+    void progress(String message) => onProgress?.call(message);
+    progress('Проверка состояния проектора');
+    var power = await sendRawCommand(ip, port, login, password, 'QPW');
+    if (power == '000') {
+      progress('Включение проектора');
+      await sendCommand(ip, port, login, password, 'PON');
+    }
+
+    final startupDeadline = DateTime.now().add(const Duration(minutes: 4));
+    while (DateTime.now().isBefore(startupDeadline)) {
+      await _advanceResetStartup(
+        ip,
+        webPort,
+        login,
+        password,
+        onProgress: onProgress,
+      );
+      power = await sendRawCommand(ip, port, login, password, 'QPW');
+      if (power == '001') break;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    if (power != '001') throw StateError('Проектор не вышел в рабочий режим');
+
+    var lampMode = int.tryParse(
+      (await sendRawCommand(ip, port, login, password, 'QSL') ?? '').trim(),
+    );
+    if (lampMode != 0) {
+      progress('Выбор режима QUAD');
+      // Lamp relay can force the projector back to DUAL and makes LPM return
+      // ER401. Disable both relay timers before selecting QUAD.
+      progress('Отключение LAMP RELAY');
+      await sendCommand(ip, port, login, password, 'VXX:LRYI0=+00000');
+      await sendCommand(ip, port, login, password, 'VXX:LRYI2=+00000');
+      final selected = await _sendSingleCommand(
+        ip,
+        port,
+        login,
+        password,
+        'LPM:0',
+      );
+      progress('Ответ LPM:0: $selected');
+      if (isErrorCode(selected)) {
+        if (servicePassword.isEmpty) {
+          throw StateError('Требуется сервисный пароль для режима QUAD');
+        }
+        progress('Снятие ограничения MAX AVAILABLE LAMPS');
+        await _configureQuadViaWeb(
+          ip,
+          webPort,
+          login,
+          password,
+          servicePassword,
+        );
+        // Web Control only unlocks the lamp-selection setting. Apply QUAD
+        // again after unlocking; the first LPM:0 is expected to return ER401.
+        var retry = await _sendSingleCommand(
+          ip,
+          port,
+          login,
+          password,
+          'LPM:0',
+        );
+        progress('Повторный ответ LPM:0: $retry');
+        if (isErrorCode(retry)) {
+          retry = await _sendSingleCommand(ip, port, login, password, 'LPM:00');
+          progress('Ответ резервной команды LPM:00: $retry');
+        }
+      }
+      lampMode = int.tryParse(
+        (await sendRawCommand(ip, port, login, password, 'QSL') ?? '').trim(),
+      );
+      progress(
+        'Проверка QSL после настройки: ${lampMode ?? 'нечисловой ответ'}',
+      );
+    }
+    if (lampMode != 0) throw StateError('Не удалось подтвердить режим QUAD');
+
+    progress('Ожидание 4/4 ламп');
+    final lampDeadline = DateTime.now().add(const Duration(minutes: 4));
+    while (DateTime.now().isBefore(lampDeadline)) {
+      await _advanceResetStartup(
+        ip,
+        webPort,
+        login,
+        password,
+        onProgress: onProgress,
+      );
+      final lamps = await sendRawCommand(ip, port, login, password, 'QLS');
+      if (lamps?.trim() == '1') {
+        progress('Подтверждено: горят 4/4 лампы');
+        return {'ok': true, 'mode': 'quad', 'lampStatus': lamps};
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    throw StateError('Розжиг не подтверждён: 4/4 лампы не достигнуты');
+  }
+
+  Future<String> _webRequest(
+    String ip,
+    int webPort,
+    String login,
+    String password,
+    String path,
+  ) async {
+    if (_disposed) throw StateError('Project closed');
+    final client = HttpClient();
+    _clients.add(client);
+    try {
+      final request = await client.get(ip, webPort, path);
+      if (_disposed) {
+        request.abort();
+        throw StateError('Project closed');
+      }
+      request.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Basic ${base64Encode(utf8.encode('$login:$password'))}',
+      );
+      final response = await request.close().timeout(
+        const Duration(seconds: 7),
+      );
+      if (response.statusCode >= 400) {
+        throw StateError('Web Control HTTP ${response.statusCode}');
+      }
+      return await response.transform(utf8.decoder).join();
+    } finally {
+      _clients.remove(client);
+      client.close(force: true);
+    }
+  }
+
+  String _osdText(String html) => html
+      .replaceAll(RegExp(r'<[^>]+>'), ' ')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  String _osdSelected(String html) {
+    final rows = html
+        .split(RegExp(r'<br\s*/?>', caseSensitive: false))
+        .where(
+          (row) => RegExp(
+            "class=['\\\"]style40['\\\"]",
+            caseSensitive: false,
+          ).hasMatch(row),
+        )
+        .map(_osdText)
+        .where((row) => row.isNotEmpty);
+    if (rows.isNotEmpty) return rows.first;
+    final match = RegExp(
+      "<font[^>]*class=['\\\"]style(?:07|40)['\\\"][^>]*>([\\s\\S]*?)</font>",
+      caseSensitive: false,
+    ).firstMatch(html);
+    return match == null ? '' : _osdText(match.group(1)!);
+  }
+
+  Future<String> _sendWebKey(
+    String ip,
+    int webPort,
+    String login,
+    String password,
+    String key,
+  ) => _webRequest(
+    ip,
+    webPort,
+    login,
+    password,
+    '/cgi-bin/proj_ctl.cgi?key=${Uri.encodeQueryComponent(key)}&lang=e&osd=on',
+  );
+
+  Future<int> _advanceResetStartup(
+    String ip,
+    int webPort,
+    String login,
+    String password, {
+    void Function(String message)? onProgress,
+  }) async {
+    var actions = 0;
+    var html = await _webRequest(
+      ip,
+      webPort,
+      login,
+      password,
+      '/cgi-bin/get_osd.cgi?lang=e',
+    );
+    for (var step = 0; step < 12; step++) {
+      final text = _osdText(html).toUpperCase();
+      final warning =
+          text.contains('LAMP IS NOT STANDARD') ||
+          text.contains('FAILED TO READ LAMP DATA') ||
+          text.contains('CONTINUE TO USE THIS LAMP');
+      final initial = text.contains('INITIAL SETTING');
+      final mainMenu = text.contains('MAIN MENU');
+      if (warning) {
+        html = await _sendWebKey(ip, webPort, login, password, 'left');
+        final confirmedText = _osdText(html).toUpperCase();
+        if (!confirmedText.contains('OK') ||
+            !confirmedText.contains('CANCEL')) {
+          throw StateError(
+            'Не найдено подтверждение OK для предупреждения лампы',
+          );
+        }
+        await _sendWebKey(ip, webPort, login, password, 'enter');
+        onProgress?.call('Предупреждение лампы: OK подтверждён');
+        actions++;
+      } else if (initial) {
+        final selected = _osdSelected(html).toUpperCase();
+        if (text.contains('LANGUAGE') &&
+            selected.isNotEmpty &&
+            !selected.contains('ENGLISH')) {
+          throw StateError('В мастере выбран не English: $selected');
+        }
+        await _sendWebKey(ip, webPort, login, password, 'enter');
+        onProgress?.call(
+          text.contains('LANGUAGE')
+              ? 'Initial Setting: оставлен English'
+              : 'Initial Setting: подтверждён Enter',
+        );
+        actions++;
+      } else if (actions > 0 &&
+          !mainMenu &&
+          _osdSelected(html).isEmpty &&
+          text.isNotEmpty) {
+        await _sendWebKey(ip, webPort, login, password, 'enter');
+        onProgress?.call('Информационный экран: подтверждён Enter');
+        actions++;
+        break;
+      } else {
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      html = await _webRequest(
+        ip,
+        webPort,
+        login,
+        password,
+        '/cgi-bin/get_osd.cgi?lang=e',
+      );
+    }
+    return actions;
+  }
+
+  Future<void> _configureQuadViaWeb(
+    String ip,
+    int webPort,
+    String login,
+    String password,
+    String servicePassword,
+  ) async {
+    if (!RegExp(r'^\d+$').hasMatch(servicePassword)) {
+      throw StateError('Сервисный пароль должен состоять из цифр');
+    }
+    var html = await _webRequest(
+      ip,
+      webPort,
+      login,
+      password,
+      '/cgi-bin/get_osd.cgi?lang=e',
+    );
+    Future<String> key(String k) =>
+        _sendWebKey(ip, webPort, login, password, k);
+    Future<String> seek(String target, String current) async {
+      var h = current;
+      for (var i = 0; i < 40; i++) {
+        if (_osdSelected(h).toUpperCase().contains(target)) return h;
+        h = await key('down');
+      }
+      throw StateError('Web OSD: не найден пункт $target');
+    }
+
+    for (
+      var i = 0;
+      i < 6 && !_osdText(html).toUpperCase().contains('MAIN MENU');
+      i++
+    ) {
+      html = await key('menu');
+    }
+    html = await seek('PROJECTOR SETUP', html);
+    html = await key('enter');
+    html = await seek('SERVICE PASSWORD', html);
+    html = await key('enter');
+    for (final d in servicePassword.split('')) {
+      html = await key(d);
+    }
+    html = await key('enter');
+    html = await key('menu');
+    html = await _webRequest(
+      ip,
+      webPort,
+      login,
+      password,
+      '/cgi-bin/get_osd.cgi?lang=e',
+    );
+    if (_osdText(html).toUpperCase().contains('MAIN MENU')) {
+      html = await seek('PROJECTOR SETUP', html);
+      html = await key('enter');
+    }
+    html = await seek('MAX AVAILABLE LAMPS', html);
+    for (var i = 0; i < 16 && !_osdSelected(html).contains('4'); i++) {
+      html = await key('right');
+    }
+    html = await key('enter');
+    html = await _webRequest(
+      ip,
+      webPort,
+      login,
+      password,
+      '/cgi-bin/get_osd.cgi?lang=e',
+    );
+    if (_osdText(html).toUpperCase().contains('MAIN MENU')) {
+      html = await seek('PROJECTOR SETUP', html);
+      html = await key('enter');
+    }
+    html = await seek('LAMP SELECT', html);
+    for (
+      var i = 0;
+      i < 16 && !_osdSelected(html).toUpperCase().contains('QUAD');
+      i++
+    ) {
+      html = await key('right');
+    }
+    await key('enter');
+    await key('menu');
   }
 }

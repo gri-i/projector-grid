@@ -22,7 +22,7 @@ part 'status_summary_provider.g.dart';
         online++;
       case ConnectionStatus.offline:
         offline++;
-      case ConnectionStatus.unauthorized:
+      case ConnectionStatus.unauthorized || ConnectionStatus.reconnecting:
         wrongLogin++;
     }
   }

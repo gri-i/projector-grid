@@ -178,7 +178,12 @@ void main(List<String> args) async {
     });
   }
 
-  runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: const MyApp(showProjectsOnStartup: true),
+    ),
+  );
 }
 
 /// Persists window size/position/maximized-state across launches.

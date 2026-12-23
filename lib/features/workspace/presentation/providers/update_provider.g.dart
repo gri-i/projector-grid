@@ -338,7 +338,7 @@ final class UpdateNotifierProvider
   }
 }
 
-String _$updateNotifierHash() => r'd5d0d3dcd39d0982c2e5f1a0e96a44a5065e6af9';
+String _$updateNotifierHash() => r'09c68479ee61eabc47f1088668e0f092c14d7f44';
 
 /// Looks for a newer release and downloads it on request. The download lives
 /// here, not in a dialog: closing the dialog leaves it running.

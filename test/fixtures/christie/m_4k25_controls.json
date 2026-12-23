@@ -1,0 +1,268 @@
+{
+  "FCS": {
+    "max": 1050,
+    "label": "Позиция F двигателя объектива",
+    "min": -1050,
+    "type": 200,
+    "code": "FCS",
+    "access": 2,
+    "enabled": true,
+    "value": 0,
+    "default": 0
+  },
+  "LAS+POWR": {
+    "access": 2,
+    "code": "LAS+POWR",
+    "decimals": 1,
+    "default": 750,
+    "enabled": true,
+    "label": "Яркость",
+    "max": 1000,
+    "min": 0,
+    "softmax": 1000,
+    "softmin": 200,
+    "softvalue": 750,
+    "type": 204,
+    "value": 750
+  },
+  "ZOM": {
+    "max": 1040,
+    "label": "Позиция Z двигателя объектива",
+    "min": -1022,
+    "type": 200,
+    "code": "ZOM",
+    "access": 2,
+    "enabled": true,
+    "value": 114,
+    "default": 0
+  },
+  "OSD": {
+    "max": 1,
+    "label": "OSD",
+    "min": 0,
+    "type": 100,
+    "code": "OSD",
+    "access": 2,
+    "enabled": true,
+    "value": true,
+    "default": true
+  },
+  "LVO": {
+    "max": 2050,
+    "label": "Позиция Y двигателя объектива",
+    "min": -2050,
+    "type": 200,
+    "code": "LVO",
+    "access": 2,
+    "enabled": true,
+    "value": -151,
+    "default": 0
+  },
+  "SIN": {
+    "label": "Выбор входа",
+    "type": 400,
+    "code": "SIN",
+    "access": 2,
+    "list": [
+      {
+        "enabled": false,
+        "idx": 0,
+        "text": "None"
+      },
+      {
+        "idx": 1,
+        "text": "One-Port HDMI0"
+      },
+      {
+        "idx": 2,
+        "text": "One-Port HDMI1"
+      },
+      {
+        "idx": 3,
+        "text": "One-Port VOM-HDMI"
+      },
+      {
+        "idx": 4,
+        "text": "One-Port VOM-DP0"
+      },
+      {
+        "idx": 5,
+        "text": "One-Port VOM-DP1"
+      },
+      {
+        "idx": 6,
+        "text": "One-Port DP0"
+      },
+      {
+        "idx": 7,
+        "text": "One-Port DP1"
+      },
+      {
+        "idx": 8,
+        "text": "One-Port SDI0"
+      },
+      {
+        "idx": 9,
+        "text": "One-Port SDI1"
+      },
+      {
+        "idx": 10,
+        "text": "One-Port SDI2"
+      },
+      {
+        "idx": 11,
+        "text": "One-Port SDI3"
+      },
+      {
+        "idx": 12,
+        "text": "Christie Link [A]"
+      },
+      {
+        "idx": 13,
+        "text": "Christie Link [B]"
+      }
+    ],
+    "enabled": true,
+    "value": 1,
+    "default": 0
+  },
+  "ITP": {
+    "label": "Тестовая таблица",
+    "type": 410,
+    "enabled": true,
+    "code": "ITP",
+    "access": 2,
+    "list": [
+      {
+        "icon": "tp/noPattern",
+        "idx": 0,
+        "text": "Выкл."
+      },
+      {
+        "icon": "tp/grid",
+        "idx": 1,
+        "text": "Сетка"
+      },
+      {
+        "icon": "tp/grayscale",
+        "idx": 2,
+        "text": "Шкала серого 16"
+      },
+      {
+        "icon": "tp/white",
+        "idx": 3,
+        "text": "Плоский белый"
+      },
+      {
+        "icon": "tp/gray",
+        "idx": 4,
+        "text": "Плоский серый"
+      },
+      {
+        "icon": "tp/black",
+        "idx": 5,
+        "text": "Плоский черный"
+      },
+      {
+        "icon": "tp/checker",
+        "idx": 6,
+        "text": "шашечки"
+      },
+      {
+        "icon": "tp/17point",
+        "idx": 7,
+        "text": "17 точек"
+      },
+      {
+        "icon": "tp/edgeblend",
+        "idx": 8,
+        "text": "Cшивка"
+      },
+      {
+        "icon": "tp/colorbars",
+        "idx": 9,
+        "text": "Цветные полосы"
+      },
+      {
+        "icon": "tp/multiColor",
+        "idx": 10,
+        "text": "Разноцветный режим"
+      },
+      {
+        "icon": "tp/rgbwRamp",
+        "idx": 11,
+        "text": "Градиент RGBW"
+      },
+      {
+        "icon": "tp/horizontalRamp",
+        "idx": 12,
+        "text": "Горизонтальный градиент"
+      },
+      {
+        "icon": "tp/verticalRamp",
+        "idx": 13,
+        "text": "Вертикальный градиент"
+      },
+      {
+        "icon": "tp/diagonalRamp",
+        "idx": 14,
+        "text": "Диагональный градиент"
+      },
+      {
+        "icon": "tp/squareGrid",
+        "idx": 15,
+        "text": "Квадратная сетка"
+      },
+      {
+        "icon": "tp/diagonalGrid",
+        "idx": 16,
+        "text": "Диагональная сетка"
+      },
+      {
+        "icon": "tp/prismConvergence",
+        "idx": 18,
+        "text": "Призма / конвергенция"
+      },
+      {
+        "icon": "tp/boresightRaptor",
+        "idx": 21,
+        "text": "Ось проекции"
+      },
+      {
+        "icon": "tp/integratorRodRaptor",
+        "idx": 23,
+        "text": "Стержень интегратора"
+      },
+      {
+        "icon": "tp/econvergence",
+        "idx": 28,
+        "text": "Электронная конвергенция"
+      }
+    ],
+    "value": 0,
+    "icon": "menu/ITP",
+    "default": 0
+  },
+  "LCB+HOME": {
+    "confirm": "Сдвиг моторов объектива займет несколько секунд и повлияет на отображение видео на экране.\nПродолжить?",
+    "label": "Исходное положение объектива",
+    "type": 500,
+    "code": "LCB+HOME",
+    "continue": "Домой",
+    "access": 2,
+    "enabled": true,
+    "value": null,
+    "default": null
+  },
+  "LHO": {
+    "max": 2050,
+    "label": "Позиция Х двигателя объектива",
+    "min": -2050,
+    "type": 200,
+    "code": "LHO",
+    "access": 2,
+    "enabled": true,
+    "value": 216,
+    "default": 0
+  }
+}

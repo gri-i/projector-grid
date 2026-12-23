@@ -15,6 +15,7 @@ import '../../domain/web_pins.dart';
 import '../providers/alert_delivery_providers.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/osc_provider.dart';
+import '../providers/project_provider.dart';
 import '../providers/web_clients_provider.dart';
 import '../providers/web_server_provider.dart';
 import '../providers/workspace_provider.dart';
@@ -68,6 +69,9 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
   late final TextEditingController _intervalController;
   late ThemeMode _selectedTheme;
   late bool _checkForUpdates;
+  late bool _openProjectOnStartup;
+  late String _startupProjectPath;
+  String? _startupError;
 
   /// The Theme row's control slot: the labelled strip is 276.6 px at text
   /// scale 1.0 and sits at the slot's right edge; the extra room keeps the
@@ -128,6 +132,8 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     );
     _selectedTheme = settings.themeMode;
     _checkForUpdates = settings.checkForUpdatesAtStartup;
+    _openProjectOnStartup = settings.openProjectOnStartup;
+    _startupProjectPath = settings.startupProjectPath;
     _confirmations = settings.confirmations;
     _alerts = settings.alerts;
     String degrees(double c) => c.round().toString();
@@ -238,6 +244,15 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
       viewerHash: oldSettings.webViewerPinHash,
       operatorHash: oldSettings.webOperatorPinHash,
     );
+    if (_openProjectOnStartup &&
+        !AppSettings.isLocalProject(_startupProjectPath)) {
+      setState(() {
+        _startupError = 'Choose a local .pgrid file.';
+        _section = _Section.general;
+      });
+      return;
+    }
+
     if (intakeError != null ||
         exhaustError != null ||
         pinErrors.viewer != null ||
@@ -268,6 +283,10 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
 
     final settingsNotifier = ref.read(appSettingsProvider.notifier);
     settingsNotifier.setCheckForUpdatesAtStartup(_checkForUpdates);
+    settingsNotifier.setStartupProject(
+      _openProjectOnStartup,
+      _startupProjectPath,
+    );
 
     // Confirmations
     settingsNotifier.setConfirmations(_confirmations);
@@ -337,6 +356,24 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
     }
 
     Navigator.of(context).pop();
+  }
+
+  Future<void> _pickStartupProject({required bool enableAfter}) async {
+    final path = await ref.read(projectOpenDialogProvider)(
+      title: 'Choose Startup Project',
+      filterLabel: 'Projector Grid Project',
+      extension: 'pgrid',
+    );
+    if (!mounted || path == null) return;
+    if (!AppSettings.isLocalProject(path)) {
+      setState(() => _startupError = 'Choose a local .pgrid file.');
+      return;
+    }
+    setState(() {
+      _startupProjectPath = path;
+      _openProjectOnStartup = enableAfter;
+      _startupError = null;
+    });
   }
 
   Widget _numberField(
@@ -423,6 +460,52 @@ class _PreferencesDialogState extends ConsumerState<PreferencesDialog> {
                 ),
               );
             },
+          ),
+        ],
+      ),
+      SettingsGroup(
+        title: 'Startup',
+        children: [
+          SettingsRow(
+            label: 'Open a project on startup',
+            hint: _startupProjectPath.isEmpty
+                ? 'Show the Projects screen when the app launches'
+                : _startupProjectPath,
+            error: _startupError,
+            controlWidth: 52,
+            control: AppSwitch(
+              value: _openProjectOnStartup,
+              onChanged: (v) async {
+                if (!v) {
+                  setState(() {
+                    _openProjectOnStartup = false;
+                    _startupError = null;
+                  });
+                  return;
+                }
+                if (AppSettings.isLocalProject(_startupProjectPath)) {
+                  setState(() {
+                    _openProjectOnStartup = true;
+                    _startupError = null;
+                  });
+                  return;
+                }
+                await _pickStartupProject(enableAfter: true);
+              },
+            ),
+          ),
+          SettingsRow(
+            label: 'Startup project file',
+            hint: _startupProjectPath.isEmpty
+                ? 'No file selected'
+                : _startupProjectPath,
+            controlWidth: 110,
+            control: OutlinedButton(
+              onPressed: () => _pickStartupProject(
+                enableAfter: _openProjectOnStartup || _startupProjectPath.isEmpty,
+              ),
+              child: const Text('Browse…'),
+            ),
           ),
         ],
       ),

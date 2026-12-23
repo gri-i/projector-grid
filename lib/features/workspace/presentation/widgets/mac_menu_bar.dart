@@ -167,6 +167,19 @@ class MacMenuBar extends ConsumerWidget {
             PlatformMenuItemGroup(
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
+                  label: 'Projects…',
+                  onSelected: underDialog
+                      ? null
+                      : () => Actions.maybeInvoke(
+                          context,
+                          const ShowProjectsIntent(),
+                        ),
+                ),
+              ],
+            ),
+            PlatformMenuItemGroup(
+              members: <PlatformMenuItem>[
+                PlatformMenuItem(
                   label: 'New Project',
                   shortcut: const SingleActivator(
                     LogicalKeyboardKey.keyN,
@@ -354,6 +367,33 @@ class MacMenuBar extends ConsumerWidget {
                             context: context,
                             builder: (_) => const ProjectorNetworkSetupDialog(),
                           );
+                        },
+                ),
+                PlatformMenuItem(
+                  label: 'Panasonic PJLink Inputs…',
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          TopMenuBar.openPjlinkInputs(context, ref);
+                        },
+                ),
+                PlatformMenuItem(
+                  label: 'Start 4 Lamps / Finish Reset…',
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          TopMenuBar.igniteFourLamps(context, ref);
+                        },
+                ),
+                PlatformMenuItem(
+                  label: 'Christie Twist Editor…',
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          TopMenuBar.openChristieTwist(context, ref);
                         },
                 ),
                 PlatformMenuItem(

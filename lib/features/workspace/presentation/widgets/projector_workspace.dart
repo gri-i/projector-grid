@@ -1316,6 +1316,14 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                               port,
                                                               login,
                                                               password,
+                                                            ) {},
+                                                        onSaveWithBrand:
+                                                            (
+                                                              ip,
+                                                              port,
+                                                              login,
+                                                              password,
+                                                              brand,
                                                             ) {
                                                               notifier
                                                                   .updateNode(
@@ -1324,6 +1332,8 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                                     port,
                                                                     login,
                                                                     password,
+                                                                    brand:
+                                                                        brand,
                                                                   );
                                                             },
                                                       ),

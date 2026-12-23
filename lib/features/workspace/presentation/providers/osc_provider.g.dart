@@ -41,7 +41,7 @@ final class OscNotifierProvider
   }
 }
 
-String _$oscNotifierHash() => r'1e198c79167dcd5495fb0b85357b37c3620b3622';
+String _$oscNotifierHash() => r'e3aba937c38e13785ec6924b0a0ef72fbb970d8f';
 
 abstract class _$OscNotifier extends $Notifier<OscStatus> {
   OscStatus build();

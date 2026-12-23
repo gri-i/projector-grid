@@ -1,23 +1,53 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
+import '../../../core/services/panasonic_model.dart';
 import 'free_grid_curves.dart';
 
 part 'projector_node.freezed.dart';
 
-enum PowerStatus { standby, turningOn, on, cooling }
+enum PowerStatus { standby, turningOn, on, cooling, unknown }
+
+extension PowerStatusLabel on PowerStatus {
+  String get label => switch (this) {
+    PowerStatus.on => 'ON',
+    PowerStatus.standby => 'STANDBY',
+    PowerStatus.turningOn => 'WARMING UP',
+    PowerStatus.cooling => 'COOLING DOWN',
+    PowerStatus.unknown => 'UNKNOWN',
+  };
+}
 
 enum ShutterStatus { open, closed }
 
-enum ConnectionStatus { connected, offline, unauthorized, unprotected }
+enum ConnectionStatus {
+  connected,
+  offline,
+  unauthorized,
+  unprotected,
+  reconnecting,
+}
+
+enum ProjectorBrand { panasonic, christie }
+
+extension ProjectorLightSource on ProjectorNode {
+  String get effectiveModel => modelName ?? name;
+
+  bool get isRz21k =>
+      brand == ProjectorBrand.panasonic && isPanasonicRz21k(effectiveModel);
+  bool get isPanasonicLaser =>
+      brand == ProjectorBrand.panasonic &&
+      isPanasonicLaserModel(effectiveModel);
+}
 
 /// The worst of [statuses], for a badge that speaks for several projectors:
-/// Offline, then Wrong login, then No login, then Online.
+/// Offline, then Wrong login, then Reconnecting, then No login, then Online.
 ConnectionStatus worstConnection(Iterable<ConnectionStatus> statuses) {
   int rank(ConnectionStatus s) => switch (s) {
     ConnectionStatus.connected => 0,
     ConnectionStatus.unprotected => 1,
-    ConnectionStatus.unauthorized => 2,
-    ConnectionStatus.offline => 3,
+    ConnectionStatus.reconnecting => 2,
+    ConnectionStatus.unauthorized => 3,
+    ConnectionStatus.offline => 4,
   };
   return statuses.reduce((a, b) => rank(b) > rank(a) ? b : a);
 }
@@ -39,7 +69,12 @@ abstract class ProjectorNode with _$ProjectorNode {
   const factory ProjectorNode({
     required String id,
     required String name,
+    String? modelName,
+
+    /// Runtime identity of this connection. Zero in configuration snapshots.
+    @Default(0) int connectionGeneration,
     required String ipAddress,
+    @Default(ProjectorBrand.panasonic) ProjectorBrand brand,
     @Default(1024) int port,
     @Default('admin1') String login,
     @Default('panasonic') String password,
@@ -62,6 +97,10 @@ abstract class ProjectorNode with _$ProjectorNode {
     @Default('-') String errors,
     @Default('-') String input,
     @Default('-') String signal,
+    String? lensThrowRatio,
+
+    /// Number of currently operating lamps; -1 means telemetry is unknown.
+    @Default(-1) int activeLamps,
 
     /// Active test pattern as its `OTS:xx` command (`OTS:00` = off); null
     /// until first polled.

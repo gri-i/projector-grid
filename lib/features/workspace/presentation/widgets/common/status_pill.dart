@@ -159,6 +159,11 @@ class ConnectionStatusBadge extends StatelessWidget {
         color: sc.warning,
         icon: Icons.lock_outline,
       ),
+      ConnectionStatus.reconnecting => StatusPill(
+        label: 'Reconnecting',
+        color: sc.warning,
+        dot: true,
+      ),
       ConnectionStatus.offline => StatusPill(
         label: 'Offline',
         color: cs.error,

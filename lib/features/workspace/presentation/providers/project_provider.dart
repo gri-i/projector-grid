@@ -156,6 +156,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
       if (p == null) return true;
       if (p.name != node.name ||
           p.ipAddress != node.ipAddress ||
+          p.brand != node.brand ||
           p.port != node.port ||
           p.login != node.login ||
           p.password != node.password ||
@@ -568,6 +569,7 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
   Map<String, dynamic> _serializeNode(ProjectorNode node) => {
     'id': node.id,
     'name': node.name,
+    if (node.brand != ProjectorBrand.panasonic) 'brand': node.brand.name,
     'ipAddress': node.ipAddress,
     'port': node.port,
     'login': node.login,
@@ -612,6 +614,10 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
           (n) => ProjectorNode(
             id: n['id'] as String,
             name: n['name'] as String,
+            brand: ProjectorBrand.values.firstWhere(
+              (b) => b.name == n['brand'],
+              orElse: () => ProjectorBrand.panasonic,
+            ),
             ipAddress: n['ipAddress'] as String,
             port: (n['port'] as int).clamp(1, 65535),
             login: n['login'] as String,

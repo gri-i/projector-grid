@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/projector_node.dart';
 import '../providers/app_settings_provider.dart';
 import 'add_projector/add_tab_shared.dart';
 import 'add_projector/address_tab.dart';
@@ -51,6 +52,7 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
   };
 
   // One login shared by the three tabs, so switching tabs keeps it.
+  var _brand = ProjectorBrand.panasonic;
   late final TextEditingController _login;
   late final TextEditingController _password;
   late final Set<String> _existing = widget.existingIps.toSet();
@@ -100,11 +102,40 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
   }
 
   void _add(List<Map<String, dynamic>> projectors) {
-    ref
-        .read(appSettingsProvider.notifier)
-        .setLastProjectorLogin(_login.text, _password.text);
+    if (_brand == ProjectorBrand.panasonic) {
+      ref
+          .read(appSettingsProvider.notifier)
+          .setLastProjectorLogin(_login.text, _password.text);
+    }
     widget.onAddProjectors(projectors);
     Navigator.of(context).pop();
+  }
+
+  void _setBrand(ProjectorBrand next) {
+    if (next == _brand) return;
+    final prevDefaultLogin = _brand == ProjectorBrand.christie
+        ? 'user'
+        : 'admin1';
+    final prevDefaultPassword = _brand == ProjectorBrand.christie
+        ? 'user'
+        : 'panasonic';
+    setState(() {
+      _brand = next;
+      if (_login.text == prevDefaultLogin || _login.text.isEmpty) {
+        _login.text = next == ProjectorBrand.christie
+            ? 'user'
+            : ref.read(appSettingsProvider).lastProjectorLogin.isNotEmpty
+            ? ref.read(appSettingsProvider).lastProjectorLogin
+            : 'admin1';
+      }
+      if (_password.text == prevDefaultPassword || _password.text.isEmpty) {
+        _password.text = next == ProjectorBrand.christie
+            ? 'user'
+            : ref.read(appSettingsProvider).lastProjectorPassword.isNotEmpty
+            ? ref.read(appSettingsProvider).lastProjectorPassword
+            : 'panasonic';
+      }
+    });
   }
 
   Widget _tabBody(_AddTab tab, bool lastUsed) {
@@ -112,7 +143,8 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
     final login = AddLogin(
       login: _login,
       password: _password,
-      lastUsed: lastUsed,
+      lastUsed: lastUsed && _brand == ProjectorBrand.panasonic,
+      brand: _brand,
     );
     return switch (tab) {
       _AddTab.address => AddressTab(
@@ -151,32 +183,56 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              child: SegmentedTabs<_AddTab>(
-                selected: _tab,
-                onChanged: (t) {
-                  setState(() {
-                    _tab = t;
-                    _visited.add(t);
-                  });
-                  WidgetsBinding.instance.addPostFrameCallback(
-                    (_) => _focusInto(t),
-                  );
-                },
-                tabs: const [
-                  SegmentedTab(
-                    value: _AddTab.address,
-                    label: 'Address',
-                    icon: Icons.gps_fixed,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SegmentedTabs<_AddTab>(
+                      selected: _tab,
+                      onChanged: (t) {
+                        setState(() {
+                          _tab = t;
+                          _visited.add(t);
+                        });
+                        WidgetsBinding.instance.addPostFrameCallback(
+                          (_) => _focusInto(t),
+                        );
+                      },
+                      tabs: const [
+                        SegmentedTab(
+                          value: _AddTab.address,
+                          label: 'Address',
+                          icon: Icons.gps_fixed,
+                        ),
+                        SegmentedTab(
+                          value: _AddTab.range,
+                          label: 'IP range',
+                          icon: Icons.view_agenda_outlined,
+                        ),
+                        SegmentedTab(
+                          value: _AddTab.discover,
+                          label: 'Discover',
+                          icon: Icons.radar,
+                        ),
+                      ],
+                    ),
                   ),
-                  SegmentedTab(
-                    value: _AddTab.range,
-                    label: 'IP range',
-                    icon: Icons.view_agenda_outlined,
-                  ),
-                  SegmentedTab(
-                    value: _AddTab.discover,
-                    label: 'Discover',
-                    icon: Icons.radar,
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 190,
+                    child: SegmentedTabs<ProjectorBrand>(
+                      selected: _brand,
+                      onChanged: _setBrand,
+                      tabs: const [
+                        SegmentedTab(
+                          value: ProjectorBrand.panasonic,
+                          label: 'Panasonic',
+                        ),
+                        SegmentedTab(
+                          value: ProjectorBrand.christie,
+                          label: 'Christie',
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
