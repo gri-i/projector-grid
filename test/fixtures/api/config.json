@@ -1,0 +1,400 @@
+{
+  "projectName": "Main Hall",
+  "role": "viewer",
+  "columns": [
+    {
+      "id": "projector",
+      "label": "Projector",
+      "defaultWidth": 190.0
+    },
+    {
+      "id": "group",
+      "label": "Group",
+      "defaultWidth": 150.0
+    },
+    {
+      "id": "power",
+      "label": "Power",
+      "defaultWidth": 120.0
+    },
+    {
+      "id": "shutter",
+      "label": "Shutter",
+      "defaultWidth": 110.0
+    },
+    {
+      "id": "inputSignal",
+      "label": "Input, signal",
+      "defaultWidth": 180.0
+    },
+    {
+      "id": "temperature",
+      "label": "Temperature",
+      "defaultWidth": 150.0
+    },
+    {
+      "id": "runtimes",
+      "label": "Runtime",
+      "defaultWidth": 130.0
+    },
+    {
+      "id": "voltage",
+      "label": "AC",
+      "defaultWidth": 80.0
+    },
+    {
+      "id": "errors",
+      "label": "Errors",
+      "defaultWidth": 160.0
+    },
+    {
+      "id": "connection",
+      "label": "Connection",
+      "defaultWidth": 130.0
+    },
+    {
+      "id": "testPattern",
+      "label": "Test pattern",
+      "defaultWidth": 160.0
+    }
+  ],
+  "defaultColumns": [
+    "projector",
+    "group",
+    "power",
+    "shutter",
+    "inputSignal",
+    "temperature",
+    "runtimes",
+    "voltage",
+    "errors"
+  ],
+  "presets": [
+    {
+      "name": "Default",
+      "columns": [
+        "projector",
+        "group",
+        "power",
+        "shutter",
+        "inputSignal",
+        "temperature",
+        "runtimes",
+        "voltage",
+        "errors"
+      ]
+    },
+    {
+      "name": "Essentials",
+      "columns": [
+        "projector",
+        "group",
+        "power",
+        "shutter",
+        "errors"
+      ]
+    },
+    {
+      "name": "Thermal",
+      "columns": [
+        "projector",
+        "group",
+        "temperature",
+        "runtimes",
+        "voltage",
+        "errors"
+      ]
+    },
+    {
+      "name": "Signal",
+      "columns": [
+        "projector",
+        "group",
+        "power",
+        "shutter",
+        "inputSignal"
+      ]
+    },
+    {
+      "name": "Show all",
+      "columns": [
+        "projector",
+        "group",
+        "power",
+        "shutter",
+        "inputSignal",
+        "temperature",
+        "runtimes",
+        "voltage",
+        "errors",
+        "connection",
+        "testPattern"
+      ]
+    }
+  ],
+  "minColumnWidth": 60.0,
+  "layout": {
+    "columns": [
+      "projector",
+      "group",
+      "power",
+      "shutter",
+      "inputSignal",
+      "temperature",
+      "runtimes",
+      "voltage",
+      "errors"
+    ],
+    "widths": {
+      "projector": 180.0
+    },
+    "sortColumn": "projector",
+    "sortAscending": true,
+    "density": "standard",
+    "fitToWidth": true,
+    "groupBy": false
+  },
+  "thresholds": {
+    "intake": {
+      "warm": 40.0,
+      "hot": 45.0
+    },
+    "exhaust": {
+      "warm": 55.0,
+      "hot": 65.0
+    }
+  },
+  "testPatterns": [
+    {
+      "code": "OTS:01",
+      "label": "White"
+    },
+    {
+      "code": "OTS:02",
+      "label": "Black"
+    },
+    {
+      "code": "OTS:22",
+      "label": "Red"
+    },
+    {
+      "code": "OTS:23",
+      "label": "Green"
+    },
+    {
+      "code": "OTS:24",
+      "label": "Blue"
+    },
+    {
+      "code": "OTS:28",
+      "label": "Cyan"
+    },
+    {
+      "code": "OTS:29",
+      "label": "Magenta"
+    },
+    {
+      "code": "OTS:30",
+      "label": "Yellow"
+    },
+    {
+      "code": "OTS:05",
+      "label": "Window"
+    },
+    {
+      "code": "OTS:06",
+      "label": "Reversed Window"
+    },
+    {
+      "code": "OTS:08",
+      "label": "Color Bar Vert"
+    },
+    {
+      "code": "OTS:51",
+      "label": "Color Bar Horiz"
+    },
+    {
+      "code": "OTS:78",
+      "label": "Focus"
+    },
+    {
+      "code": "OTS:59",
+      "label": "Aspect Frame"
+    },
+    {
+      "code": "OTS:07",
+      "label": "Cross Hatch"
+    },
+    {
+      "code": "OTS:70",
+      "label": "Cross Hatch Red"
+    },
+    {
+      "code": "OTS:71",
+      "label": "Cross Hatch Green"
+    },
+    {
+      "code": "OTS:72",
+      "label": "Cross Hatch Blue"
+    },
+    {
+      "code": "OTS:73",
+      "label": "Cross Hatch Cyan"
+    },
+    {
+      "code": "OTS:74",
+      "label": "Cross Hatch Magenta"
+    },
+    {
+      "code": "OTS:75",
+      "label": "Cross Hatch Yellow"
+    },
+    {
+      "code": "OTS:87",
+      "label": "Circle"
+    }
+  ],
+  "inputs": [
+    {
+      "code": "IIS:HD1",
+      "label": "HDMI 1"
+    },
+    {
+      "code": "IIS:HD2",
+      "label": "HDMI 2"
+    },
+    {
+      "code": "IIS:DP1",
+      "label": "DisplayPort"
+    },
+    {
+      "code": "IIS:DVI",
+      "label": "DVI-D"
+    },
+    {
+      "code": "IIS:SD1",
+      "label": "SDI 1"
+    },
+    {
+      "code": "IIS:SD2",
+      "label": "SDI 2"
+    },
+    {
+      "code": "IIS:DL1",
+      "label": "Digital Link"
+    },
+    {
+      "code": "IIS:RG1",
+      "label": "Computer 1"
+    },
+    {
+      "code": "IIS:RG2",
+      "label": "Computer 2"
+    },
+    {
+      "code": "IIS:VID",
+      "label": "Video"
+    },
+    {
+      "code": "IIS:SVD",
+      "label": "Y/C"
+    }
+  ],
+  "lensCalibrations": [
+    {
+      "code": "VXX:LNSI0=+00001",
+      "label": "All"
+    },
+    {
+      "code": "VXX:LNSI0=+00011",
+      "label": "Shift"
+    },
+    {
+      "code": "VXX:LNSI0=+00012",
+      "label": "Focus"
+    },
+    {
+      "code": "VXX:LNSI0=+00013",
+      "label": "Zoom"
+    },
+    {
+      "code": "VXX:LNSI0=+00021",
+      "label": "Shift/Focus"
+    },
+    {
+      "code": "VXX:LNSI0=+00022",
+      "label": "Shift/Zoom"
+    },
+    {
+      "code": "VXX:LNSI0=+00023",
+      "label": "Focus/Zoom"
+    }
+  ],
+  "alignmentPresets": [
+    {
+      "id": "geometry",
+      "label": "Geometry",
+      "patterns": [
+        "OTS:07",
+        "OTS:70",
+        "OTS:71",
+        "OTS:72",
+        "OTS:73",
+        "OTS:74",
+        "OTS:75"
+      ]
+    },
+    {
+      "id": "color",
+      "label": "Color",
+      "patterns": [
+        "OTS:01",
+        "OTS:02",
+        "OTS:22",
+        "OTS:23",
+        "OTS:24",
+        "OTS:28",
+        "OTS:29",
+        "OTS:30"
+      ]
+    },
+    {
+      "id": "custom",
+      "label": "Custom",
+      "patterns": [
+        "OTS:01",
+        "OTS:02",
+        "OTS:22",
+        "OTS:23",
+        "OTS:24",
+        "OTS:28",
+        "OTS:29",
+        "OTS:30",
+        "OTS:05",
+        "OTS:06",
+        "OTS:08",
+        "OTS:51",
+        "OTS:78",
+        "OTS:59",
+        "OTS:07",
+        "OTS:70",
+        "OTS:71",
+        "OTS:72",
+        "OTS:73",
+        "OTS:74",
+        "OTS:75",
+        "OTS:87"
+      ]
+    }
+  ],
+  "confirmations": {
+    "power": "always",
+    "shutter": "twoOrMore",
+    "lensHome": "always",
+    "lensSteps": "never",
+    "testPattern": "twoOrMore",
+    "input": "twoOrMore",
+    "customCommands": "twoOrMore",
+    "askWhenHidden": true
+  }
+}

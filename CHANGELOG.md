@@ -4,6 +4,510 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.1.0] - 2026-12-18
+
+From this version on, updates can be installed from the app itself. Coming
+from 2.0.1, install 2.1.0 by hand once; later versions are offered in Help,
+Check for Updates.
+
+### For Users
+
+#### Added
+- **Check for Updates** (Help menu, the Projector Grid menu on macOS, and
+  About): see the release notes, download the update and *Install and
+  Restart*; the app asks about unsaved changes first and starts again on
+  its own. It checks at startup (switch in Preferences, General) but never
+  downloads by itself; a found update is a quiet entry in the status bar
+- **Free Grid** in Geometry Correction for models with PC-1 to PC-3 warp
+  memories: drag, nudge or type the points of the warp grid, Bezier edges,
+  mirror, grid size up to 33 x 21, undo, a live preview with cursor, grid
+  overlay and point marks on the projector. *Store* writes the memory; a
+  backup is kept before the first write, with *Restore backup*
+- **Projector Network Setup** (Tools menu) finds Panasonic projectors on the
+  network by broadcast, whatever IP address they have. *Configure* sets the
+  name, login and password of a projector after a reset and its network
+  settings (IP, mask, gateway, DNS or DHCP), for one projector or several at
+  once (name pattern, sequential IP addresses, a Review step). *Add
+  selected* checks the login and adds them to the project
+- **Brightness Control for several projectors**: different values show as
+  Mixed, the slider sets one value on all, - / + shift each projector from
+  its own value so calibrated differences are kept; *Retry failed*
+- **Arrange menu** (and in the card menu): Align, Distribute, and *Arrange
+  in Grid* by rows, columns and order (on screen, name, IP address). Cards
+  are never stacked; each command is one undo step
+- **Confirmations** in Preferences: per command group (power, shutter, lens
+  home and calibration, lens steps, test pattern, input, custom commands),
+  when the app and the Web Access page ask before sending: never, for 2 or
+  more projectors, or always. The question lists the projectors
+- **Keyboard shortcuts on the Web Access page**, as in the app (shutter
+  `I` / `O`, lens arrows, `Ctrl/Cmd+D`, `Ctrl/Cmd+G`, `Ctrl/Cmd+F`,
+  `Ctrl/Cmd+L`, `Space`, `Esc`); the Operator menu lists them
+- **System** theme option that follows the operating system
+- `--config-dir=<path>` launch argument keeps settings, recent projects and
+  logs in another folder
+
+#### Changed
+- Cards dropped onto other cards settle in the nearest free spot, and new
+  projectors fill free grid slots instead of landing on existing cards
+- Lens home and calibration no longer ask by default (see Confirmations)
+- One 2 px keyboard focus ring on every control, hidden after a mouse
+  click; buttons, dropdowns, search fields and tabs are pill shaped
+- The Web Access page has the same look: pill shaped search field with its
+  own clear button, tabs, buttons and menus, and the same focus ring
+- macOS: Apple Silicon only (macOS 12 or later). The app is no longer
+  sandboxed; settings and recent projects are copied once to
+  `~/Library/Application Support/ProjectorGrid/`
+- Settings and projects are written safely: a crash while saving no longer
+  leaves a truncated file, and one damaged value resets only that value
+
+#### Fixed
+- Escape cancels the Unsaved changes question; before, it did nothing and
+  a following Return pressed Save
+- Save As and Open work in folders with non-ASCII names (such as
+  Cyrillic); a failed save or open now says so instead of failing silently
+- OSC bundles (sent by d3 and other show controllers) are accepted
+- Commands and polling no longer hang for good if the background worker
+  stops; a custom command that can't be read is logged, not lost
+- About shows the build number again
+- Brightness Control: a press right after a mode switch goes to the new
+  mode; raising Max light output together with Light output works
+- Shortcuts use Cmd on macOS and Ctrl on Windows, not both
+- macOS: the delete key removes projectors, projects save to any folder,
+  the title bar follows the app theme, the menu bar is disabled while a
+  dialog is open
+- Web Access on phones keeps the lens step speed when the Control sheet
+  closes
+- Keyboard and display fixes: holding Escape on a Preferences dropdown no
+  longer closes Preferences, shortcuts work after a dropdown closes, `Tab`
+  order in Add Projectors and Active alerts, long dropdown values and
+  search hints are no longer cut
+
+### For Developers
+
+#### Changed
+- Flutter 3.50.3 (was 3.47.9), Freezed 4, Riverpod 3.5, imports from
+  `material_ui`, `riverpod_lint` in `dart analyze --fatal-infos .`; CI runs
+  tests in shards and analyzes once on Linux
+- Device setup values are passed at build time with
+  `--dart-define-from-file=secrets.json` (see `secrets.example.json`)
+- macOS release builds are arm64 only, without App Sandbox, in a DMG built
+  with `dmgbuild`
+- Installer: waits for the app in silent mode, relaunches it with
+  `/RELAUNCH=1`, `AppName` can be overridden for test builds;
+  `--update-feed=<url>` points the update check at another feed
+
+## [2.0.1] - 2026-11-07
+
+### For Users
+
+#### Added
+- **Lens lock**: lock the lens of one or more projectors so nothing moves
+  it by accident. The lock button sits next to Home position in the Control
+  bar's Lens card (locked, unlocked, or partly locked for a mixed
+  selection). While locked, lens shift, focus, zoom, Home position, lens
+  calibration, lens position and lens memory load are skipped for that
+  projector from every source (Control bar, keyboard, OSC, Web Access,
+  scheduled tasks, custom commands) and logged as "lens locked". Lens type
+  and saving or deleting a lens memory still work
+  - Locked cards show a lock next to the model name; Quick status has a
+    Lens row
+  - OSC: `/pgrid/all/lens/lock`, `/pgrid/all/lens/unlock` and the
+    `/pgrid/group/<name>/lens/…` forms
+  - Web Access: operators can lock and unlock, map tiles show the lock and
+    lens controls are disabled while locked
+  - The lock is saved in the project and is not part of undo
+- **Alignment mode step order**: Presets ▾, *Step order* chooses whether
+  `<` / `>` go through the projectors in layout order (as before) or by IP
+  address (.9 before .10). Saved in the app settings; on the Web Access
+  page too
+- **Windows installer opens the firewall** for Web Access and OSC: an
+  inbound rule for the app on any port and network profile, local subnet
+  only. Before, on machines with firewall notifications off, the ports were
+  blocked silently and had to be opened by hand. The installer also removes
+  the block rule Windows leaves when its firewall prompt is cancelled; rules
+  you added yourself under another name are kept. Uninstall removes the rule
+
+#### Changed
+- Projector cards are 140 px wide (were 120) so the model name fits beside
+  the lock; new projectors are laid out on a 160 px step. Saved layouts are
+  not moved
+- Home position and lens calibration in the Control bar ask before they
+  move the lenses, so a stray click doesn't undo a wall's alignment. The
+  question names the projectors and how many of them are lens locked
+
+#### Fixed
+- Windows: closing the app took up to 2 seconds with the window still on
+  screen, and crashed in the background on every close. It now closes at
+  once
+- Remote Preview on a PT-RZ34K showed "Preview not available"; its preview
+  and the signal status above it now work
+- Esc closes a projector card's context menu
+
+### For Developers
+
+#### Changed
+- The release workflow runs the CI checks before it builds anything;
+  release assets have fixed names, so the README links to
+  `releases/latest/download/…`
+- Tests pass on the macOS CI runner
+
+## [2.0.0] - 2026-10-25
+
+This version brings a massive update to the app: a full redesign of every
+window, dialog and panel, and a lot of new functions. Telemetry alerts with
+desktop notifications and sound, a Web Access page for phones, tablets and
+laptops on the show network, Alignment mode, Edge Blending, a new Monitoring
+view and daily log files for the night after the show.
+
+### For Users
+
+#### Added
+- **Web Access**: a web page served by the app itself, so any phone, tablet
+  or laptop on the show network can watch and control the projectors without
+  installing anything. Turn it on in Preferences, Web Access (port 8080 by
+  default) and open the address shown there
+  - Two roles with their own PIN: a **Viewer** sees status, alerts and live
+    updates; an **Operator** (only while *Allow control* is on) can also
+    send power, shutter, OSD, input, test pattern and lens commands, run
+    Alignment mode and refresh every projector's status. A viewer can
+    *Unlock control* with the Operator PIN and *Lock* again
+  - Sessions last 12 hours idle; five wrong PINs lock that address out for
+    a while, doubling on each repeat. Preferences lists the signed-in
+    clients with their role, signs one out or *Sign out all clients*; the
+    status bar shows how many are connected
+  - Three views: a table with the Monitoring columns (sort, show and hide,
+    presets, reorder, resize, fit to width, density, grouping), cards in
+    Compact or Extended size, and a Map of the project's card layout with
+    zoom and marquee selection
+  - Search and quick filters (All, Online, Attention, Offline, Standby),
+    select presets (Online, Attention, Standby, Invert, a group); selected
+    projectors hidden by a search or filter stay selected and every command
+    names them before it goes out
+  - A projector details panel, Remote Preview with Pre-show, the Active
+    alerts panel with acknowledge, alert sounds, a new-alert toast and a
+    count in the browser tab
+  - Layouts for desktop, tablets upright and sideways, and phones upright
+    and sideways, with a PIN pad and touch-sized controls on touch screens;
+    light, dark or system theme
+  - Fully offline: fonts and icons are bundled, nothing is loaded from the
+    internet
+  - The same API serves scripts and show controllers: `POST /api/login`
+    with a PIN, then a bearer token
+- **Telemetry alerts**: the app now watches the projectors for you
+  - Rules, each with its own switch in Preferences, Alerts: *Offline*,
+    *Projector error* (the projector's self-diagnosis codes, decoded into
+    names such as "Fan error (F305)"), *Signal lost*, *Intake temperature*
+    and *Exhaust temperature* (warning and critical thresholds with a 2 °C
+    hysteresis)
+  - *Signal lost* is checked every 2 seconds on powered-on projectors, so
+    even a short dropout is caught. It stays until acknowledged and shows
+    how long the signal was gone ("Back after 3 s")
+  - An alert badge on each projector card with its own alert panel, the
+    *Active alerts* panel from the status bar (grouped by projector or by
+    alert, by project group, filters, *Acknowledge all*), alert tints in
+    Monitoring
+  - Desktop notifications (with the severity icon on Windows) and two alert
+    sounds, each for all alerts or critical ones only; a notification click
+    brings the window forward on Active alerts
+  - OSC: `/pgrid/alert/<rule>` on every alert change,
+    `/pgrid/alert/acknowledged`, and `/pgrid/status/critical` /
+    `/pgrid/status/warning` with the counts of unacknowledged alerts
+- **Alignment mode** (`Ctrl/Cmd+L`, or Tools, Alignment Mode): work through a
+  wall one projector at a time. The focused projector shows its alignment
+  pattern, the others close their shutter or show their own pattern;
+  `<` / `>` step through the projectors in layout order, *Neighbours* (`N`)
+  also opens the projectors next to it, *Show all* (`A`) opens every one.
+  Presets *Geometry*, *Color* and *Custom* choose the patterns, *Adjust*
+  opens Geometry, Color, Brightness or Edge Blending for the focused
+  projector. Leaving the mode puts every shutter, pattern and shutter fade
+  back as it was, also when the app quits
+- **Edge Blending** dialog (projector right-click, Edge Blending): Off / On /
+  User, each edge with Start and Width on a canvas with draggable zones and
+  limits that keep opposite edges from crossing, Markers and Auto test
+  pattern toggles. Two projectors open as a pair side by side or stacked,
+  with the overlap shown and *Link* to send Width and the overlapped black
+  level to both. A *Black Level* tab sets the overlapped, border and
+  non-overlapped areas per R, G and B
+- **Geometry Correction preview** in Keystone and Curved Correction, drawn
+  from camera measurements of a real projector; Corner Correction draws the
+  Linearity and Pincushion warp and uses the wider inward range of Quad
+  Pixel Drive models
+- **Test pattern indicator**: the active test pattern is polled and shown
+  as a thumbnail on the projector card and in Monitoring
+- **Quick status** popover: select one projector card and press `Space` to
+  see its power, shutter, input, signal, temperatures and alerts, with
+  *Show in Monitoring* and *Remote Preview*
+- **Monitoring**: search (`Ctrl/Cmd+F`), quick filters with counts, Table and
+  Cards views (Compact and Extended), a projector panel with every reading,
+  its alerts and since when, *Preview*, *Web UI* and *Locate*
+- **Event log**: filter chips (All, Alerts, Commands, Connection, OSC, Web),
+  search, a command sent to several projectors as one row that opens to
+  each projector's result, *Retry failed*, repeats folded with a count,
+  *Locate* a projector on the canvas, *Follow* for new events, a resizable
+  panel whose height is remembered
+- **Log files**: every Event Log line is also written to a daily file, and
+  the app's own internal errors to a second one, both kept for 14 days
+  (`%APPDATA%\ProjectorGrid\logs\` on Windows,
+  `~/Library/Application Support/ProjectorGrid/logs/` on macOS). Help, Open
+  Logs Folder opens them, ready to send with a bug report
+- **Scheduled tasks** can target several groups at once
+- **Add Projectors** remembers the last login and password used; **Edit
+  Projector** can change the port and masks the password
+- **Keyboard Shortcuts** has a search field; `Ctrl/Cmd+G` selects the whole
+  group of the selected projector
+- **About** shows the version and build with links to the release notes,
+  the project page, bug reports, the licenses and support
+
+#### Changed
+- **Full redesign** of the main window: a new toolbar with group and task
+  counts that turns to icons in a narrow window, a control bar in cards
+  (Power, Shutter and OSD rows, lens cross with Home position in its header,
+  Focus and Zoom, a folded Lens setup, test pattern favourites as
+  thumbnails), new projector cards (header tinted by power state, *Offline*
+  and *Login failed* in words, the group as a band inside the card), a new
+  status bar (online meter, alert counts, OSC and Web state, last update)
+  and new tooltips
+- **Every dialog redesigned**: Add Projectors (Address, IP range with a
+  preview of the addresses, Discover with a manual Scan), Edit Projector,
+  Groups (inline editing, 48 colours, which tasks a delete pauses),
+  Scheduled Tasks (one window with the list and the editor, a command
+  picker with search), Brightness Control (mode tiles, 0.1 % steps, hold to
+  repeat), Color Correction (one colour at a time, presets for colour
+  temperature), Geometry Correction, Remote Preview, Custom Command (shows
+  both OSC addresses and which command holds a taken one), Keyboard
+  Shortcuts, About and Preferences (sections in a sidebar). Dialogs show
+  the projector's model, IP, group and live status in their title bar and
+  fit windows down to 800 × 600
+- Confirmations share one dialog that says what will change
+- New fonts: Inter for the interface, IBM Plex Mono for addresses, ports
+  and commands
+- **Monitoring** has fewer, two-line columns (Projector, Group, Power,
+  Shutter, Input and signal, Temperature, Runtime, AC, Errors, Connection,
+  Test pattern), group rows with a summary, coloured stripes on problem
+  rows and offline rows shown dimmed with the time they were last seen.
+  Saved column layouts start over with the new columns. The Serial number
+  column is gone: the serial is in the projector panel, and it is read
+  only on first contact, after an edit or after a projector comes back
+- Power is read with `QVX:POWI1`, so cards and Monitoring show *Warming
+  up* and *Cooling*; the signal is read again once a projector has warmed
+  up
+- Color Correction reads only the values of the active method and mode,
+  and reads them in small batches, so weaker projectors no longer answer
+  some reads with an error and show defaults
+- Polling runs on a background worker and skips updates that change
+  nothing, so large projects no longer make the window stutter; it also
+  keeps its full rate while the window is in the background, so alerts and
+  the Web Access page stay current
+- **A one-time scheduled task that was missed no longer runs late**: if the
+  app wasn't running at its time (more than 2 minutes ago), it is listed
+  under *Completed* as "Not run" with *Schedule again*, instead of firing
+  the moment the app opens
+- Deleting a group removes it from scheduled tasks; a task left without a
+  group is paused instead of running and matching nothing. Undo brings the
+  group back to its tasks and resumes them
+- File, Exit now does what `Ctrl/Cmd+Q` does: it also leaves Alignment mode
+  before closing
+
+#### Fixed
+- OSC status feedback on Windows no longer silently drops messages: the
+  `/pgrid/status/offline` and `/pgrid/status/warning` updates sent right
+  after `/pgrid/status/online` often never reached the show controller
+- Color Correction's white balance shows the values of the User mode you
+  switch to, instead of keeping the ones read when the dialog opened
+- macOS: the window is opaque again, so the title bar no longer shows what
+  is behind the window
+- Trackpad on the canvas (macOS and Windows Precision Touchpad): a
+  two-finger scroll scrolls instead of drawing a selection marquee or
+  dragging a card, and a pinch zooms around the fingers. A click-drag on
+  the trackpad still selects and moves cards
+- Adding, renaming or recolouring a group, or changing its OSC address, now
+  marks the project as unsaved, so closing the window asks to save instead
+  of losing the group edits
+- An offline projector whose port opens but that doesn't answer yet (still
+  booting, or busy) stays Offline, instead of flashing online on every poll
+- A busy projector's error reply is no longer shown as a reading: an AC
+  voltage of "3V", a runtime of "ERR3H" or "ERR3" in the Errors column
+- An IP address with leading zeros (`192.168.0.010`) is refused when adding
+  or editing a projector; it slipped past the duplicate check and never
+  connected
+
+### For Developers
+
+#### Added
+- `web_ui/`: the Web Access page (Svelte 5, Vite, TypeScript), built into
+  `assets/web/` and bundled with the app; `api/openapi.yaml` is the API
+  contract, with golden JSON fixtures shared by the Dart and web tests
+- Web server on `shelf` / `shelf_router` (`web_server_service.dart`), PIN
+  sessions and an SSE hub; desktop notifications with
+  `flutter_local_notifications`, sounds with `audioplayers`
+- `IsolateProtocolService`: every NTCONTROL exchange runs on a worker
+  isolate, which survives an uncaught error and reports it
+- `AppLog` (`core/services/app_log_file.dart`): the event log and app log
+  files; `FlutterError.onError`, `PlatformDispatcher.onError` and
+  `debugPrint` go to the app log
+- Test suite (unit, provider and widget tests, over 1,000 of them) and a CI
+  workflow on Windows and macOS, plus a `web` job; the release workflow
+  builds `web_ui/` before the app
+- `tool/projector_simulator.dart` (loopback projectors with error codes,
+  signal loss and network drops, or LAN-looking addresses with `--base`),
+  `tool/geometry_measure/` (the camera
+  measurement behind the Geometry preview), Edge Blending probe scripts
+- The shared dialog parts in `presentation/widgets/common/` and the
+  `projector-grid-visual-rules` skill
+
+#### Changed
+- Monitoring's column catalogue, status labels and temperature thresholds
+  are shared by the app and the Web API
+- NTCONTROL error codes are matched exactly instead of by the `ER` prefix
+- Dependencies updated for Flutter 3.47.8
+- `tool/projector_simulator.dart` keeps running on macOS when a client
+  resets its connection
+
+## [1.4.2] - 2026-09-16
+
+### For Users
+
+#### Added
+- Remote Preview — see a projector's live input signal without
+  opening its web UI: right-click a projector, a group, or a multi-selection
+  and choose Remote Preview. A single projector opens as one large preview;
+  more than one opens as a scrollable grid, each tile showing its own
+  shutter-coloured frame border, name/IP caption, and a live signal tag
+  (input, resolution/frame rate). Test pattern and aspect-mismatch are called
+  out with a corner tag; a "No signal" / "HDCP-protected content" /
+  "Starting up" / "Image rotating" message shows in place of the frame when
+  there's nothing to preview yet
+- Pre-show mode — a switch in the Remote Preview dialog that keeps a Standby
+  projector's input signal alive for preview without powering the projector
+  on; toggle it for one projector, or for every eligible (Standby, connected)
+  projector in a group/multiview at once. Only available once that
+  projector's preview feed has actually connected
+- Monitoring table: drag a column header to reorder it, drag its edge to
+  resize it, or double-click that edge to auto-fit it to its content; row
+  density presets (Compact/Standard/Comfortable); a "Merge into groups" view
+  that groups rows under their assigned group; a new Light Runtime column and
+  coloured temperature/status cells. Column visibility, presets
+  (Essentials/Thermal/Signal), and a "show all columns" option are available
+  from View ▸ Monitoring Table
+- Control bar: the Input selector is now a dropdown covering every known
+  projector input instead of a fixed set of buttons, and a new labeled
+  dropdown was added for lens calibration presets
+
+#### Changed
+- Every dialog now shares the same title bar — a title and a close button
+  (✕) in the top-right corner — instead of the mix of "Close" buttons and
+  stray X icons different dialogs used before, Preferences included; the
+  Add Projectors, Manage Groups, and Scheduled Tasks dialogs also moved their
+  primary action button out of the title bar into a right-aligned footer
+  button. The dialog body now sits one tone apart from that header band
+  instead of matching it exactly, so the two read as separate layers instead
+  of blending together
+- Geometry Correction's Correction Mode selector is now a segmented button
+  instead of a dropdown, matching the rest of the app's mode toggles
+
+#### Fixed
+- A single projector telemetry query timing out during a poll (e.g. the
+  errors query) no longer shows the raw failure text in the Monitoring table
+  or logs a false hardware-error event — that field now keeps its last known
+  value until the next successful poll instead
+- A zoomed/selected projector card's hover area no longer stops short of its
+  actual (scaled-up) visual bounds
+- macOS menu bar no longer rebuilds on every telemetry poll tick
+- The New/Edit Group dialog no longer leaks a text field controller each
+  time it's opened
+- Light theme's accent colour (Save/primary buttons, the active tab,
+  selected segmented options) is a real blue again instead of a muted grey —
+  a side effect of 1.4.1's softer, less-saturated surface colours that ended
+  up desaturating the accent along with them
+- Top menu bar: every dropdown item's label now starts at the same left
+  edge, whether or not it shows a checkmark, instead of checkable items
+  (Controls, Show Logs, column toggles, …) sitting further right than plain
+  ones in the same menu
+
+### For Developers
+
+#### Added
+- `RemotePreviewController` (`core/services/remote_preview_service.dart`) — a
+  `dart:io` `WebSocket` client for the projector's `ws://<ip>/remotepreview`
+  RemoView endpoint (subprotocol `pj-cast-protocol`), reduced to a
+  `RemotePreviewState` stream (`RemotePreviewConnecting` /
+  `RemotePreviewFrame` / `RemotePreviewNotice` / `RemotePreviewUnavailable`)
+  plus a `signalEvents` stream fired on the socket's `SIGNAL` message
+- `ProjectorWebStatusService` (`core/services/projector_web_status_service.dart`)
+  — HTTP digest-auth client for the projector's own
+  `/cgi-bin/simple_status_hidden.cgi` status page, used as the Standby-safe
+  signal source NTCONTROL's `QIN`/`QVX:NSGS1` can't provide (they return
+  `ER401` outside full power)
+- `remotePreviewProvider` and `previewSignalStatusProvider` (family providers
+  per projector) drive `RemotePreviewDialog`/`PreviewViewport`;
+  `WorkspaceNotifier.refreshNode`/`applyWebSignal`/`claimNodeForExternalPoll`
+  let the preview feed refresh a single node's telemetry without racing the
+  regular poll cycle
+- Shared `DialogTitleBar` widget (`presentation/widgets/dialog_title_bar.dart`)
+  used by every dialog
+
+#### Fixed
+- Discovered-projector list in Add Projectors no longer logs a `ListTile`
+  "no Material ancestor" ink warning to the debug console
+- Light theme's `primary`/`onPrimary`/`secondaryContainer`/
+  `onSecondaryContainer` are re-derived from the seed colour through
+  `DynamicSchemeVariant.tonalSpot` (the variant dark mode already uses) and
+  layered onto the neutral scheme via `.copyWith(...)`, instead of inheriting
+  the neutral variant's desaturated values along with the surface tones
+
+#### Changed
+- `tool/projector_polling_test.dart` updated for `pollProjectorTelemetry`'s
+  `(ProbeResult, Map?)` tuple return
+- `app_theme.dart`: `ThemeData.dialogTheme.backgroundColor` now set to
+  `colorScheme.surfaceContainerLow`, one step off `DialogTitleBar`'s
+  `surfaceContainerHigh` on the same container ramp
+
+## [1.4.1] - 2026-09-07
+
+### For Users
+
+#### Changed
+- Light theme now uses a softer grey surface ramp and a neutral color scheme
+  variant instead of a more saturated one
+- Popup menus and dropdowns now have a visible border and drop shadow, making
+  them easier to distinguish from the content behind them
+- General app optimization and performance improvements: reduced unnecessary
+  UI repaints and rebuilds while dragging projector cards, marquee-selecting,
+  and during telemetry polling; per-projector network concurrency during
+  polling is now capped and scales down automatically for larger projects,
+  avoiding overwhelmed projector hardware or exhausted OS connection limits;
+  polling now automatically slows down while the window is minimized or
+  unfocused, and pulls a fresh update when you return after being away
+
+#### Fixed
+- OSC: changing the receive port, network device, or send IP/port in
+  Preferences while OSC was enabled now takes effect immediately instead of
+  requiring a restart; the "OSC enabled" setting is also now correctly
+  restored on launch; if OSC can't bind its receive port (e.g. it's already
+  in use) the failure is now logged instead of silently showing as enabled
+- Action commands (power, shutter, input, etc.) sent to a device that fails
+  the NTCONTROL handshake are no longer reported as successful
+- Manual refresh (F5 / the Refresh menu item) now correctly resets the
+  automatic polling countdown; the polling interval in Preferences is now
+  clamped to a safe 30-3600 second range
+- A corrupted or malformed custom command entry no longer discards every
+  other saved custom command - only that entry is skipped
+- Protected-mode projectors returning a challenge token in an unexpected
+  format now report an explicit authentication error instead of silently
+  sending a command that gets rejected without explanation
+- Editing a projector on a non-default port now reconnects using that
+  projector's actual port instead of always assuming port 1024
+- Deleting a group now also warns if any scheduled tasks target it, since
+  those tasks would otherwise keep running on schedule but silently match
+  nothing afterward
+- Intake/exhaust temperature now displays correctly for projectors that
+  report a single value instead of the usual Celsius/Fahrenheit pair
+- Opening the Open/Save As dialog now logs a clear error in the Event Log if
+  the native file picker itself fails to launch, instead of failing silently
+- Brightness Control, Color Correction, and Geometry Correction dialogs now
+  show a notification when a command fails to send, instead of failing
+  silently
+
 ## [1.4.0] - 2026-08-25
 
 ### For Users

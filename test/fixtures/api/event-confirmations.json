@@ -1,0 +1,10 @@
+{
+  "power": "twoOrMore",
+  "shutter": "never",
+  "lensHome": "always",
+  "lensSteps": "always",
+  "testPattern": "twoOrMore",
+  "input": "twoOrMore",
+  "customCommands": "twoOrMore",
+  "askWhenHidden": false
+}

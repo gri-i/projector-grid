@@ -42,13 +42,13 @@ final class ScheduledTasksNotifierProvider
 }
 
 String _$scheduledTasksNotifierHash() =>
-    r'b0dabc772b639aed36858485895e5a92e9a41d34';
+    r'8356449c19d9be6c9e1453c1d0739b11b4fd356b';
 
 abstract class _$ScheduledTasksNotifier extends $Notifier<List<ScheduledTask>> {
   List<ScheduledTask> build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<List<ScheduledTask>, List<ScheduledTask>>;
     final element =
         ref.element
@@ -58,6 +58,6 @@ abstract class _$ScheduledTasksNotifier extends $Notifier<List<ScheduledTask>> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

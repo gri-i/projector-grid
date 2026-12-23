@@ -1,0 +1,79 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+
+part of 'alignment_provider.dart';
+
+// **************************************************************************
+// RiverpodGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// ignore_for_file: type=lint, type=warning
+/// Alignment mode: one focused projector open with
+/// its pattern, neighbours or everyone optionally open with the Others
+/// pattern, the rest of the scope closed. Holds no widget state so the web
+/// API can drive the same methods.
+
+@ProviderFor(AlignmentNotifier)
+final alignmentProvider = AlignmentNotifierProvider._();
+
+/// Alignment mode: one focused projector open with
+/// its pattern, neighbours or everyone optionally open with the Others
+/// pattern, the rest of the scope closed. Holds no widget state so the web
+/// API can drive the same methods.
+final class AlignmentNotifierProvider
+    extends $NotifierProvider<AlignmentNotifier, AlignmentState> {
+  /// Alignment mode: one focused projector open with
+  /// its pattern, neighbours or everyone optionally open with the Others
+  /// pattern, the rest of the scope closed. Holds no widget state so the web
+  /// API can drive the same methods.
+  AlignmentNotifierProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'alignmentProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$alignmentNotifierHash();
+
+  @$internal
+  @override
+  AlignmentNotifier create() => AlignmentNotifier();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(AlignmentState value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<AlignmentState>(value),
+    );
+  }
+}
+
+String _$alignmentNotifierHash() => r'36afd7bd11e23ba289f4f09853b292152ecbcad7';
+
+/// Alignment mode: one focused projector open with
+/// its pattern, neighbours or everyone optionally open with the Others
+/// pattern, the rest of the scope closed. Holds no widget state so the web
+/// API can drive the same methods.
+
+abstract class _$AlignmentNotifier extends $Notifier<AlignmentState> {
+  AlignmentState build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<AlignmentState, AlignmentState>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<AlignmentState, AlignmentState>,
+              AlignmentState,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}

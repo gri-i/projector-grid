@@ -12,7 +12,8 @@ part of 'osc_provider.dart';
 @ProviderFor(OscNotifier)
 final oscProvider = OscNotifierProvider._();
 
-final class OscNotifierProvider extends $NotifierProvider<OscNotifier, bool> {
+final class OscNotifierProvider
+    extends $NotifierProvider<OscNotifier, OscStatus> {
   OscNotifierProvider._()
     : super(
         from: null,
@@ -32,30 +33,30 @@ final class OscNotifierProvider extends $NotifierProvider<OscNotifier, bool> {
   OscNotifier create() => OscNotifier();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(bool value) {
+  Override overrideWithValue(OscStatus value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<bool>(value),
+      providerOverride: $SyncValueProvider<OscStatus>(value),
     );
   }
 }
 
-String _$oscNotifierHash() => r'78260e5e92c942a7ff20e9a06c0ca0d49627cc85';
+String _$oscNotifierHash() => r'1e198c79167dcd5495fb0b85357b37c3620b3622';
 
-abstract class _$OscNotifier extends $Notifier<bool> {
-  bool build();
+abstract class _$OscNotifier extends $Notifier<OscStatus> {
+  OscStatus build();
   @$mustCallSuper
   @override
-  void runBuild() {
-    final ref = this.ref as $Ref<bool, bool>;
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<OscStatus, OscStatus>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<bool, bool>,
-              bool,
+              AnyNotifier<OscStatus, OscStatus>,
+              OscStatus,
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

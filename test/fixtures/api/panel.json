@@ -1,0 +1,478 @@
+{
+  "page": "p-2",
+  "series": {
+    "n2": "RQ35K",
+    "n1": "RQ35K",
+    "n3": "RZ970",
+    "n4": null
+  },
+  "pages": [
+    {
+      "id": "p-1",
+      "name": "Show",
+      "cards": [
+        {
+          "id": "c-1",
+          "title": "Picture",
+          "icon": "image",
+          "collapsed": false,
+          "items": [
+            {
+              "id": "i-1",
+              "kind": "choice",
+              "label": "Picture mode",
+              "options": [
+                {
+                  "id": "dynamic",
+                  "label": "Dynamic",
+                  "notOn": []
+                },
+                {
+                  "id": "natural",
+                  "label": "Natural",
+                  "notOn": []
+                },
+                {
+                  "id": "standard",
+                  "label": "Standard",
+                  "notOn": []
+                },
+                {
+                  "id": "cinema",
+                  "label": "Cinema",
+                  "notOn": []
+                },
+                {
+                  "id": "graphic",
+                  "label": "Graphic",
+                  "notOn": []
+                },
+                {
+                  "id": "dicom-sim",
+                  "label": "DICOM sim.",
+                  "notOn": []
+                },
+                {
+                  "id": "user",
+                  "label": "User",
+                  "notOn": []
+                },
+                {
+                  "id": "rec-709",
+                  "label": "Rec.709",
+                  "notOn": [
+                    "RQ35K"
+                  ]
+                },
+                {
+                  "id": "digital-art",
+                  "label": "Digital art",
+                  "notOn": [
+                    "RQ35K",
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "rec-2020",
+                  "label": "Rec.2020",
+                  "notOn": [
+                    "RQ35K",
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "dci-p3",
+                  "label": "DCI-P3",
+                  "notOn": [
+                    "RQ35K",
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "black-board",
+                  "label": "Black board",
+                  "notOn": [
+                    "RQ35K",
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "white-board",
+                  "label": "White board",
+                  "notOn": [
+                    "RQ35K",
+                    "RZ970"
+                  ]
+                }
+              ],
+              "show": "dropdown",
+              "pick": "cinema",
+              "sendLabel": "Set",
+              "range": null,
+              "steps": null,
+              "hasValue": true,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": []
+            },
+            {
+              "id": "i-2",
+              "kind": "toggle",
+              "label": "QPD",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "range": null,
+              "steps": null,
+              "hasValue": true,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": [
+                "RZ970"
+              ]
+            },
+            {
+              "id": "i-3",
+              "kind": "action",
+              "label": "Status screen",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "range": null,
+              "steps": null,
+              "hasValue": false,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": []
+            }
+          ]
+        },
+        {
+          "id": "c-2",
+          "title": "Lens",
+          "icon": "lens",
+          "collapsed": false,
+          "items": [
+            {
+              "id": "i-4",
+              "kind": "choice",
+              "label": "Lens memory load",
+              "options": [
+                {
+                  "id": "memory-1",
+                  "label": "Memory 1",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-2",
+                  "label": "Memory 2",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                }
+              ],
+              "show": "buttons",
+              "pick": null,
+              "sendLabel": "Load",
+              "range": null,
+              "steps": null,
+              "hasValue": false,
+              "confirm": "lensHome",
+              "dangerous": false,
+              "notOn": [
+                "RZ970"
+              ]
+            },
+            {
+              "id": "i-5",
+              "kind": "choice",
+              "label": "Lens memory save",
+              "options": [
+                {
+                  "id": "memory-1",
+                  "label": "Memory 1",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-2",
+                  "label": "Memory 2",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-3",
+                  "label": "Memory 3",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-4",
+                  "label": "Memory 4",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-5",
+                  "label": "Memory 5",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-6",
+                  "label": "Memory 6",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-7",
+                  "label": "Memory 7",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-8",
+                  "label": "Memory 8",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-9",
+                  "label": "Memory 9",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                },
+                {
+                  "id": "memory-10",
+                  "label": "Memory 10",
+                  "notOn": [
+                    "RZ970"
+                  ]
+                }
+              ],
+              "show": "dropdown",
+              "pick": "memory-9",
+              "sendLabel": "Save",
+              "range": null,
+              "steps": null,
+              "hasValue": false,
+              "confirm": "customCommands",
+              "dangerous": true,
+              "notOn": [
+                "RZ970"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "c-3",
+          "title": "Signal",
+          "icon": "input",
+          "collapsed": true,
+          "items": [
+            {
+              "id": "i-6",
+              "kind": "action",
+              "label": "Auto setup",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "range": null,
+              "steps": null,
+              "hasValue": false,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p-2",
+      "name": "Setup",
+      "cards": [
+        {
+          "id": "c-4",
+          "title": "Display",
+          "icon": "desktop",
+          "collapsed": false,
+          "items": [
+            {
+              "id": "i-7",
+              "kind": "choice",
+              "label": "Projection method",
+              "options": [
+                {
+                  "id": "front-desk",
+                  "label": "Front, desk",
+                  "notOn": []
+                },
+                {
+                  "id": "rear-desk",
+                  "label": "Rear, desk",
+                  "notOn": []
+                },
+                {
+                  "id": "front-ceiling",
+                  "label": "Front, ceiling",
+                  "notOn": []
+                },
+                {
+                  "id": "rear-ceiling",
+                  "label": "Rear, ceiling",
+                  "notOn": []
+                },
+                {
+                  "id": "front-auto",
+                  "label": "Front, auto",
+                  "notOn": []
+                },
+                {
+                  "id": "rear-auto",
+                  "label": "Rear, auto",
+                  "notOn": []
+                }
+              ],
+              "show": "dropdown",
+              "pick": "front-desk",
+              "sendLabel": "Set",
+              "range": null,
+              "steps": null,
+              "hasValue": true,
+              "confirm": "customCommands",
+              "dangerous": true,
+              "notOn": []
+            },
+            {
+              "id": "i-8",
+              "kind": "raw",
+              "label": "House look",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "range": null,
+              "steps": null,
+              "hasValue": false,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": []
+            },
+            {
+              "id": "i-9",
+              "kind": "unknown",
+              "label": "Newer thing",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "range": null,
+              "steps": null,
+              "hasValue": false,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": []
+            }
+          ]
+        },
+        {
+          "id": "c-6",
+          "title": "Levels",
+          "icon": "tune",
+          "collapsed": false,
+          "items": [
+            {
+              "id": "i-10",
+              "kind": "value",
+              "label": "Contrast",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": "Set",
+              "range": {
+                "min": 1,
+                "max": 63,
+                "step": 1,
+                "decimals": 0,
+                "start": 32,
+                "value": 40
+              },
+              "steps": null,
+              "hasValue": true,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": []
+            },
+            {
+              "id": "i-11",
+              "kind": "value",
+              "label": "HDR HLG system gamma",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": "Set",
+              "range": {
+                "min": 1.0,
+                "max": 1.62,
+                "step": 0.01,
+                "decimals": 2,
+                "start": 1.2,
+                "value": null
+              },
+              "steps": null,
+              "hasValue": true,
+              "confirm": "customCommands",
+              "dangerous": false,
+              "notOn": [
+                "RZ970"
+              ]
+            },
+            {
+              "id": "i-12",
+              "kind": "step",
+              "label": "Periphery focus",
+              "options": [],
+              "show": null,
+              "pick": null,
+              "sendLabel": null,
+              "range": null,
+              "steps": {
+                "minus": "Near",
+                "plus": "Far"
+              },
+              "hasValue": false,
+              "confirm": "lensSteps",
+              "dangerous": false,
+              "notOn": [
+                "RQ35K",
+                "RZ970"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "c-5",
+          "title": "Other",
+          "icon": "no-such-icon",
+          "collapsed": false,
+          "items": []
+        }
+      ]
+    }
+  ]
+}

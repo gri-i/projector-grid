@@ -1,19 +1,26 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
-import '../../../../core/services/app_config_dir.dart';
-import '../../domain/custom_command.dart';
-import '../providers/custom_commands_provider.dart';
-import '../providers/workspace_provider.dart';
-import '../providers/selection_provider.dart';
-import 'custom_command_dialog.dart';
-import 'custom_tooltip.dart';
+import '../../../../core/keyboard/primary_shortcut.dart';
+import '../providers/command_panel_provider.dart';
+import '../providers/panel_search_request_provider.dart';
+import 'common/dialog_parts.dart';
+import 'common/focus_clear_of_fade.dart';
+import 'common/focus_hold.dart';
+import 'control_bar/answer_guard.dart'
+    show dropHeldAnswerKeyRepeats, swallowHeldAnswerKeys;
+import 'control_bar/control_bar_parts.dart';
+import 'control_bar/control_bar_tab_row.dart';
+import 'control_bar/general_tab.dart';
+import 'control_bar/panel_edit_scope.dart';
+import 'control_bar/panel_tab.dart';
 
+export 'control_bar/control_bar_tab_row.dart' show ControlBarTab;
+
+/// The 344 px panel right of the canvas: the General and Panel tabs whose
+/// commands go to the selected projectors. The cards live in `control_bar/`,
+/// one file each.
 class ControlBar extends ConsumerStatefulWidget {
   const ControlBar({super.key});
 
@@ -22,1032 +29,219 @@ class ControlBar extends ConsumerStatefulWidget {
 }
 
 class _ControlBarState extends ConsumerState<ControlBar> {
-  // ── Constants ────────────────────────────────────────────────────────────
-  static const double _barWidth = 320;
-  static const double _spacingXs = 4;
-  static const double _spacingSm = 8;
-  static const double _spacingMd = 16;
-  static const double _spacingLg = 24;
-  static const double _lensShiftCenterGap = 30;
+  ControlBarTab _tab = ControlBarTab.general;
 
-  // ── State ─────────────────────────────────────────────────────────────────
-  String _selectedLens = 'VXX:LNEI1=+00001';
-  String _selectedTestPattern = 'OTS:01';
-  bool _isSending = false;
-  String _selectedPictureMode = 'VPM:STD';
-  String _selectedBackColor = 'OBC:0';
-  String _selectedStartupLogo = 'MLO:2';
-  String _selectedProjectionMethod = 'OIL:0';
-  String _selectedShutterFadeIn = 'VXX:SEFS1=0.0';
-  String _selectedShutterFadeOut = 'VXX:SEFS2=0.0';
-  final List<String?> _favorites = List.filled(4, null);
+  /// Edit mode of the Panel tab: this session only, never saved.
+  bool _editing = false;
 
-  // ── Data ──────────────────────────────────────────────────────────────────
-  static const Map<String, String> _lensOptions = {
-    'VXX:LNEI1=+00001': 'ET-D75LE6',
-    'VXX:LNEI1=+00002': 'ET-D75LE10',
-    'VXX:LNEI1=+00003': 'ET-D75LE20',
-    'VXX:LNEI1=+00004': 'ET-D75LE30',
-    'VXX:LNEI1=+00005': 'ET-D75LE40',
-    'VXX:LNEI1=+00009': 'ET-D75LE50',
-    'VXX:LNEI1=+00006': 'ET-D75LE8',
-    'VXX:LNEI1=+00007': 'ET-D75LE95',
-    'VXX:LNEI1=+00008': 'ET-D75LE90',
-  };
+  /// Whether the find bar is open. It and Edit mode exclude each other, and
+  /// it belongs to the Panel tab as Edit mode does.
+  bool _searching = false;
 
-  static const Map<String, String> _testPatternIcons = {
-    'OTS:01': 'assets/icons/test_patterns/tp_white.svg',
-    'OTS:02': 'assets/icons/test_patterns/tp_black.svg',
-    'OTS:22': 'assets/icons/test_patterns/tp_red.svg',
-    'OTS:23': 'assets/icons/test_patterns/tp_green.svg',
-    'OTS:24': 'assets/icons/test_patterns/tp_blue.svg',
-    'OTS:28': 'assets/icons/test_patterns/tp_cyan.svg',
-    'OTS:29': 'assets/icons/test_patterns/tp_magenta.svg',
-    'OTS:30': 'assets/icons/test_patterns/tp_yellow.svg',
-    'OTS:05': 'assets/icons/test_patterns/tp_window.svg',
-    'OTS:06': 'assets/icons/test_patterns/tp_reversed_window.svg',
-    'OTS:08': 'assets/icons/test_patterns/tp_colorbar_vert.svg',
-    'OTS:51': 'assets/icons/test_patterns/tp_colorbar_horiz.svg',
-    'OTS:78': 'assets/icons/test_patterns/tp_focus.svg',
-    'OTS:59': 'assets/icons/test_patterns/tp_aspect_frame.svg',
-    'OTS:07': 'assets/icons/test_patterns/tp_crosshatch.svg',
-    'OTS:70': 'assets/icons/test_patterns/tp_crosshatch_red.svg',
-    'OTS:71': 'assets/icons/test_patterns/tp_crosshatch_green.svg',
-    'OTS:72': 'assets/icons/test_patterns/tp_crosshatch_blue.svg',
-    'OTS:73': 'assets/icons/test_patterns/tp_crosshatch_cyan.svg',
-    'OTS:74': 'assets/icons/test_patterns/tp_crosshatch_magenta.svg',
-    'OTS:75': 'assets/icons/test_patterns/tp_crosshatch_yellow.svg',
-    'OTS:87': 'assets/icons/test_patterns/tp_circle.svg',
-  };
+  /// Counts the asks to open the bar; a new one while it is open refocuses it.
+  int _searchRequest = 0;
 
-  static const Map<String, String> _testPatternOptions = {
-    'OTS:01': 'White',
-    'OTS:02': 'Black',
-    'OTS:22': 'Red',
-    'OTS:23': 'Green',
-    'OTS:24': 'Blue',
-    'OTS:28': 'Cyan',
-    'OTS:29': 'Magenta',
-    'OTS:30': 'Yellow',
-    'OTS:05': 'Window',
-    'OTS:06': 'Reversed Window',
-    'OTS:08': 'Color Bar Vert',
-    'OTS:51': 'Color Bar Horiz',
-    'OTS:78': 'Focus',
-    // 'OTS:32': 'Focus (Level 0%)',
-    // 'OTS:33': 'Focus (Level 50%)',
-    // 'OTS:34': 'Focus (Level 100%)',
-    'OTS:59': 'Aspect Frame',
-    'OTS:07': 'Cross Hatch',
-    'OTS:70': 'Cross Hatch Red',
-    'OTS:71': 'Cross Hatch Green',
-    'OTS:72': 'Cross Hatch Blue',
-    'OTS:73': 'Cross Hatch Cyan',
-    'OTS:74': 'Cross Hatch Magenta',
-    'OTS:75': 'Cross Hatch Yellow',
-    'OTS:87': 'Circle',
-  };
+  /// What had the focus when the bar opened: it gets it back when the bar
+  /// closes, if it can still take it.
+  FocusNode? _searchOpener;
 
-  static const List<(String, String)> _inputOptions = [
-    ('DVI', 'IIS:DVI'),
-    ('HDMI', 'IIS:HD1'),
-    ('SDI', 'IIS:SD1'),
-    ('DLINK', 'IIS:DL1'),
-  ];
+  /// The Edit panel / Done button. Starting Edit mode puts the focus on it, so
+  /// a click that started it leaves Escape a key to end it with.
+  final _editButton = FocusNode(debugLabel: 'edit panel button');
 
-  static const Map<String, String> _pictureModeOptions = {
-    'VPM:DYN': 'Dynamic',
-    'VPM:NAT': 'Natural',
-    'VPM:STD': 'Standard',
-    'VPM:CIN': 'Cinema',
-    'VPM:GRA': 'Graphic',
-    'VPM:DIC': 'DICOM Sim.',
-    'VPM:USR': 'User',
-  };
-
-  static const Map<String, String> _backColorOptions = {
-    'OBC:0': 'Blue',
-    'OBC:1': 'Black',
-    'OBC:2': 'User Logo',
-    'OBC:3': 'Default Logo',
-  };
-
-  static const Map<String, String> _startupLogoOptions = {
-    'MLO:0': 'Off',
-    'MLO:1': 'User Logo',
-    'MLO:2': 'Default Logo',
-  };
-
-  static const Map<String, String> _projectionMethodOptions = {
-    'OIL:0': 'Front / Desk',
-    'OIL:1': 'Rear / Desk',
-    'OIL:2': 'Front / Ceiling',
-    'OIL:3': 'Rear / Ceiling',
-    'OIL:4': 'Front / Auto',
-    'OIL:5': 'Rear / Auto',
-  };
-
-  static const Map<String, String> _shutterFadeInOptions = {
-    'VXX:SEFS1=0.0': '0.0s (OFF)',
-    'VXX:SEFS1=0.5': '0.5s',
-    'VXX:SEFS1=1.0': '1.0s',
-    'VXX:SEFS1=1.5': '1.5s',
-    'VXX:SEFS1=2.0': '2.0s',
-    'VXX:SEFS1=2.5': '2.5s',
-    'VXX:SEFS1=3.0': '3.0s',
-    'VXX:SEFS1=3.5': '3.5s',
-    'VXX:SEFS1=4.0': '4.0s',
-    'VXX:SEFS1=5.0': '5.0s',
-    'VXX:SEFS1=7.0': '7.0s',
-    'VXX:SEFS1=10.0': '10.0s',
-  };
-
-  static const Map<String, String> _shutterFadeOutOptions = {
-    'VXX:SEFS2=0.0': '0.0s (OFF)',
-    'VXX:SEFS2=0.5': '0.5s',
-    'VXX:SEFS2=1.0': '1.0s',
-    'VXX:SEFS2=1.5': '1.5s',
-    'VXX:SEFS2=2.0': '2.0s',
-    'VXX:SEFS2=2.5': '2.5s',
-    'VXX:SEFS2=3.0': '3.0s',
-    'VXX:SEFS2=3.5': '3.5s',
-    'VXX:SEFS2=4.0': '4.0s',
-    'VXX:SEFS2=5.0': '5.0s',
-    'VXX:SEFS2=7.0': '7.0s',
-    'VXX:SEFS2=10.0': '10.0s',
-  };
-
-  static Widget? _testPatternIconBuilder(String key) {
-    final path = _testPatternIcons[key];
-    return path != null ? SvgPicture.asset(path, width: 18, height: 18) : null;
-  }
-
-  // ── Lifecycle ─────────────────────────────────────────────────────────────
+  /// The panel menu's button: where the find bar's focus goes back to when
+  /// nothing better is left.
+  final _menuButton = FocusNode(debugLabel: 'panel menu button');
 
   @override
-  void initState() {
-    super.initState();
-    _loadFavorites();
+  void dispose() {
+    _editButton.dispose();
+    _menuButton.dispose();
+    super.dispose();
   }
 
-  // ── Favorites persistence ─────────────────────────────────────────────────
+  bool get _panelHasCards =>
+      ref.read(commandPanelProvider).pages.any((p) => p.cards.isNotEmpty);
 
-  static String get _favoritesFilePath =>
-      appConfigFilePath('test_pattern_favorites.json');
-
-  void _loadFavorites() {
-    try {
-      final file = File(_favoritesFilePath);
-      if (!file.existsSync()) return;
-      final list = jsonDecode(file.readAsStringSync()) as List<dynamic>;
-      for (int i = 0; i < 4 && i < list.length; i++) {
-        final val = list[i];
-        if (val is String && _testPatternOptions.containsKey(val)) {
-          _favorites[i] = val;
-        }
-      }
-    } catch (_) {}
-  }
-
-  void _saveFavorites() {
-    try {
-      final file = File(_favoritesFilePath);
-      file.parent.createSync(recursive: true);
-      file.writeAsStringSync(jsonEncode(_favorites));
-    } catch (_) {}
-  }
-
-  void _addFavorite(int index) {
-    if (_favorites[index] != null) return;
-    if (_favorites.contains(_selectedTestPattern)) return;
-    setState(() => _favorites[index] = _selectedTestPattern);
-    _saveFavorites();
-  }
-
-  void _clearFavorite(int index) {
-    setState(() => _favorites[index] = null);
-    _saveFavorites();
-  }
-
-  // ── Motor command throttle ────────────────────────────────────────────────
-  Future<void> _throttledSend(String cmd) async {
-    if (_isSending) return;
-    setState(() => _isSending = true);
-    try {
-      await ref.read(workspaceProvider.notifier).sendCommandToSelected(cmd);
-    } finally {
-      if (mounted) setState(() => _isSending = false);
+  /// Opens the find bar, on the Panel tab; open already, it takes the focus
+  /// and selects the query. Nothing in Edit mode or with an empty panel.
+  void _openSearch({FocusNode? opener}) {
+    if (_editing || !_panelHasCards) return;
+    final wasOpen = _searching;
+    setState(() {
+      _tab = ControlBarTab.panel;
+      _searching = true;
+      _searchRequest++;
+    });
+    if (!wasOpen) {
+      _searchOpener = opener ?? FocusManager.instance.primaryFocus;
     }
   }
 
-  Future<void> _igniteFourLamps() async {
-    final controller = TextEditingController();
-    final servicePassword = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Start four-lamp mode'),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'Service password',
-            helperText: 'Used only for this operation and not saved',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Start'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (servicePassword == null || !mounted) return;
-    await ref
-        .read(workspaceProvider.notifier)
-        .igniteSelected(servicePassword: servicePassword);
+  /// Closes the find bar and gives the focus back to what opened it (to its
+  /// panel item if that control is off now), else to the panel menu's button;
+  /// the Controls shortcuts need a focus somewhere.
+  void _closeSearch({bool refocus = true}) {
+    if (!_searching) return;
+    final opener = _searchOpener;
+    _searchOpener = null;
+    setState(() => _searching = false);
+    if (!refocus) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final back = opener == null ? null : FocusHold.returnTarget(opener);
+      restoreFocusInPlace(back ?? _menuButton);
+    });
   }
-
-  // ── Widget helpers ────────────────────────────────────────────────────────
-
-  /// Builds a group-level header — primary color, uppercase, with a line.
-  Widget _buildGroupHeader(BuildContext context, String title) {
-    final primary = Theme.of(context).colorScheme.primary;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: _spacingMd),
-      child: Row(
-        children: [
-          Text(
-            title.toUpperCase(),
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: primary,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.2,
-            ),
-          ),
-          const SizedBox(width: _spacingSm),
-          Expanded(
-            child: Divider(color: primary.withValues(alpha: 0.4), thickness: 1),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// Two equally-wide `OutlinedButton`s side by side that send discrete commands.
-  Widget _buildCommandPair(
-    String label1,
-    String cmd1,
-    String label2,
-    String cmd2, {
-    required bool enabled,
-  }) {
-    return Row(
-      children: [
-        Expanded(
-          child: OutlinedButton(
-            onPressed: enabled
-                ? () => ref
-                      .read(workspaceProvider.notifier)
-                      .sendCommandToSelected(cmd1)
-                : null,
-            child: Text(label1),
-          ),
-        ),
-        const SizedBox(width: _spacingSm),
-        Expanded(
-          child: OutlinedButton(
-            onPressed: enabled
-                ? () => ref
-                      .read(workspaceProvider.notifier)
-                      .sendCommandToSelected(cmd2)
-                : null,
-            child: Text(label2),
-          ),
-        ),
-      ],
-    );
-  }
-
-  /// Six motor-control buttons (fast/normal/slow in each direction) for a
-  /// single linear axis such as Focus or Zoom.
-  ///
-  /// [cmdBase] is the NTCONTROL command prefix, e.g. `VXX:LNSI4`.
-  /// Suffix pattern: `=+SSSSSD` where SSS = speed (200/100/000) and D = direction
-  /// (1 = left/near/out, 0 = right/far/in).
-  Widget _buildLinearControl(
-    String title,
-    String cmdBase, {
-    required bool enabled,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _buildGroupHeader(context, title),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          spacing: _spacingXs,
-          children: [
-            _SvgBtn(
-              assetPath: 'assets/icons/lens_shift/left_fast.svg',
-              onPressed: enabled
-                  ? () => _throttledSend('$cmdBase=+00201')
-                  : null,
-            ),
-            _SvgBtn(
-              assetPath: 'assets/icons/lens_shift/left_normal.svg',
-              onPressed: enabled
-                  ? () => _throttledSend('$cmdBase=+00101')
-                  : null,
-            ),
-            _SvgBtn(
-              assetPath: 'assets/icons/lens_shift/left_slow.svg',
-              onPressed: enabled
-                  ? () => _throttledSend('$cmdBase=+00001')
-                  : null,
-            ),
-            const Spacer(),
-            _SvgBtn(
-              assetPath: 'assets/icons/lens_shift/right_slow.svg',
-              onPressed: enabled
-                  ? () => _throttledSend('$cmdBase=+00000')
-                  : null,
-            ),
-            _SvgBtn(
-              assetPath: 'assets/icons/lens_shift/right_normal.svg',
-              onPressed: enabled
-                  ? () => _throttledSend('$cmdBase=+00100')
-                  : null,
-            ),
-            _SvgBtn(
-              assetPath: 'assets/icons/lens_shift/right_fast.svg',
-              onPressed: enabled
-                  ? () => _throttledSend('$cmdBase=+00200')
-                  : null,
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
-    final hasSelection = ref.watch(
-      selectionProvider.select((ids) => ids.isNotEmpty),
-    );
-
-    return Container(
-      width: _barWidth,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(
-          left: BorderSide(
-            color: Theme.of(context).dividerColor.withValues(alpha: 0.2),
+    ref.listen(panelSearchRequestProvider, (_, _) => _openSearch());
+    // The focus goes back to a button here once its question is answered; a
+    // held Enter or Space that answered it must not press the button again.
+    //
+    // One traversal group in build order: Tab walks the tab strip, then the
+    // cards top to bottom, whatever the bar's scroll offset has done to their
+    // positions (reading order sorts by the scrolled positions, and a card
+    // scrolled out of view then sorts before the canvas). The bar is a unit
+    // among the screen's groups.
+    return FocusTraversalGroup(
+      policy: WidgetOrderTraversalPolicy(),
+      child: Shortcuts(
+        // A held Ctrl+F opens the bar once.
+        shortcuts: {
+          primaryShortcut(LogicalKeyboardKey.keyF, includeRepeats: false):
+              const OpenPanelSearchIntent(),
+        },
+        child: Actions(
+          // The page switcher takes Escape ahead of the focus tree and looks
+          // for a dismiss action above it: in Edit mode that is this one, so
+          // Escape there ends Edit mode like anywhere else in the bar, and
+          // with the find bar open it closes the bar.
+          actions: {
+            DismissIntent: _EscapeAction(
+              isActive: () => _editing || _searching,
+              run: _escape,
+            ),
+            OpenPanelSearchIntent: CallbackAction<OpenPanelSearchIntent>(
+              onInvoke: (_) {
+                _openSearch();
+                return null;
+              },
+            ),
+          },
+          child: Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onKeyEvent: _onKey,
+            child: _bar(context),
           ),
-        ),
-      ),
-      child: DefaultTabController(
-        length: 3,
-        child: Column(
-          children: [
-            Container(
-              height: 36,
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const TabBar(
-                tabs: [
-                  Tab(text: 'General'),
-                  Tab(text: 'System'),
-                  Tab(text: 'Custom'),
-                ],
-              ),
-            ),
-            Expanded(
-              child: TabBarView(
-                children: [
-                  // ── General Tab ──────────────────────────────────────────
-                  ListView(
-                    padding: const EdgeInsets.all(_spacingMd),
-                    children: [
-                      // Power
-                      _buildGroupHeader(context, 'Power'),
-                      _buildCommandPair(
-                        'On',
-                        'PON',
-                        'Standby',
-                        'POF',
-                        enabled: hasSelection,
-                      ),
-                      const SizedBox(height: _spacingSm),
-                      SizedBox(
-                        width: double.infinity,
-                        child: FilledButton.icon(
-                          onPressed: hasSelection ? _igniteFourLamps : null,
-                          icon: const Icon(Icons.lightbulb_outline),
-                          label: const Text('Start 4 lamps / finish reset'),
-                        ),
-                      ),
-                      const SizedBox(height: _spacingMd),
-
-                      // Shutter
-                      _buildGroupHeader(context, 'Shutter'),
-                      _buildCommandPair(
-                        'Open',
-                        'OSH:0',
-                        'Close',
-                        'OSH:1',
-                        enabled: hasSelection,
-                      ),
-                      const SizedBox(height: _spacingMd),
-
-                      // OSD
-                      _buildGroupHeader(context, 'OSD'),
-                      _buildCommandPair(
-                        'On',
-                        'OOS:1',
-                        'Off',
-                        'OOS:0',
-                        enabled: hasSelection,
-                      ),
-                      const SizedBox(height: _spacingMd),
-
-                      // Inputs
-                      _buildGroupHeader(context, 'Inputs'),
-                      Row(
-                        children: [
-                          for (final (label, cmd) in _inputOptions) ...[
-                            Expanded(
-                              child: OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: _spacingXs,
-                                  ),
-                                ),
-                                onPressed: hasSelection
-                                    ? () => ref
-                                          .read(workspaceProvider.notifier)
-                                          .sendCommandToSelected(cmd)
-                                    : null,
-                                child: FittedBox(child: Text(label)),
-                              ),
-                            ),
-                            if (label != _inputOptions.last.$1)
-                              const SizedBox(width: _spacingXs),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      // const Divider(),
-                      const SizedBox(height: _spacingMd),
-
-                      // Lens Shift D-Pad
-                      _buildGroupHeader(context, 'Lens Shift'),
-                      Center(
-                        child: Column(
-                          children: [
-                            _SvgBtn(
-                              assetPath: 'assets/icons/lens_shift/up_fast.svg',
-                              onPressed: hasSelection
-                                  ? () => _throttledSend('VXX:LNSI3=+00200')
-                                  : null,
-                            ),
-                            const SizedBox(height: _spacingXs),
-                            _SvgBtn(
-                              assetPath:
-                                  'assets/icons/lens_shift/up_normal.svg',
-                              onPressed: hasSelection
-                                  ? () => _throttledSend('VXX:LNSI3=+00100')
-                                  : null,
-                            ),
-                            const SizedBox(height: _spacingXs),
-                            _SvgBtn(
-                              assetPath: 'assets/icons/lens_shift/up_slow.svg',
-                              onPressed: hasSelection
-                                  ? () => _throttledSend('VXX:LNSI3=+00000')
-                                  : null,
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                _SvgBtn(
-                                  assetPath:
-                                      'assets/icons/lens_shift/left_fast.svg',
-                                  onPressed: hasSelection
-                                      ? () => _throttledSend('VXX:LNSI2=+00201')
-                                      : null,
-                                ),
-                                const SizedBox(width: _spacingXs),
-                                _SvgBtn(
-                                  assetPath:
-                                      'assets/icons/lens_shift/left_normal.svg',
-                                  onPressed: hasSelection
-                                      ? () => _throttledSend('VXX:LNSI2=+00101')
-                                      : null,
-                                ),
-                                const SizedBox(width: _spacingXs),
-                                _SvgBtn(
-                                  assetPath:
-                                      'assets/icons/lens_shift/left_slow.svg',
-                                  onPressed: hasSelection
-                                      ? () => _throttledSend('VXX:LNSI2=+00001')
-                                      : null,
-                                ),
-                                const SizedBox(width: _lensShiftCenterGap),
-                                _SvgBtn(
-                                  assetPath:
-                                      'assets/icons/lens_shift/right_slow.svg',
-                                  onPressed: hasSelection
-                                      ? () => _throttledSend('VXX:LNSI2=+00000')
-                                      : null,
-                                ),
-                                const SizedBox(width: _spacingXs),
-                                _SvgBtn(
-                                  assetPath: 'assets/icons/lens_shift/right_normal.svg',
-                                  onPressed: hasSelection
-                                      ? () => _throttledSend('VXX:LNSI2=+00100')
-                                      : null,
-                                ),
-                                const SizedBox(width: _spacingXs),
-                                _SvgBtn(
-                                  assetPath:
-                                      'assets/icons/lens_shift/right_fast.svg',
-                                  onPressed: hasSelection
-                                      ? () => _throttledSend('VXX:LNSI2=+00200')
-                                      : null,
-                                ),
-                              ],
-                            ),
-                            _SvgBtn(
-                              assetPath:
-                                  'assets/icons/lens_shift/down_slow.svg',
-                              onPressed: hasSelection
-                                  ? () => _throttledSend('VXX:LNSI3=+00001')
-                                  : null,
-                            ),
-                            const SizedBox(height: _spacingXs),
-                            _SvgBtn(
-                              assetPath:
-                                  'assets/icons/lens_shift/down_normal.svg',
-                              onPressed: hasSelection
-                                  ? () => _throttledSend('VXX:LNSI3=+00101')
-                                  : null,
-                            ),
-                            const SizedBox(height: _spacingXs),
-                            _SvgBtn(
-                              assetPath:
-                                  'assets/icons/lens_shift/down_fast.svg',
-                              onPressed: hasSelection
-                                  ? () => _throttledSend('VXX:LNSI3=+00201')
-                                  : null,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: _spacingLg),
-
-                      // Lens Home / Calibration
-                      Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: hasSelection
-                                  ? () => ref
-                                        .read(workspaceProvider.notifier)
-                                        .sendCommandToSelected(
-                                          'VXX:LNSI1=+00001',
-                                        )
-                                  : null,
-                              child: const FittedBox(child: Text('Home Pos.')),
-                            ),
-                          ),
-                          const SizedBox(width: _spacingSm),
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: hasSelection
-                                  ? () => ref
-                                        .read(workspaceProvider.notifier)
-                                        .sendCommandToSelected(
-                                          'VXX:LNSI0=+00001',
-                                        )
-                                  : null,
-                              child: const FittedBox(
-                                child: Text('Calibration'),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: _spacingSm),
-
-                      // Lens type selector
-                      _DropdownRow(
-                        options: _lensOptions,
-                        selectedValue: _selectedLens,
-                        onChanged: (val) => setState(() => _selectedLens = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(_selectedLens)
-                            : null,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      // const Divider(),
-                      const SizedBox(height: _spacingMd),
-
-                      // Focus
-                      _buildLinearControl(
-                        'Focus',
-                        'VXX:LNSI4',
-                        enabled: hasSelection,
-                      ),
-                      const SizedBox(height: _spacingMd),
-
-                      // Zoom
-                      _buildLinearControl(
-                        'Zoom',
-                        'VXX:LNSI5',
-                        enabled: hasSelection,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      // const Divider(),
-                      const SizedBox(height: _spacingMd),
-
-                      // Test Patterns
-                      _buildGroupHeader(context, 'Test Patterns'),
-
-                      // Full-width OFF button
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton(
-                          onPressed: hasSelection
-                              ? () => ref
-                                    .read(workspaceProvider.notifier)
-                                    .sendCommandToSelected('OTS:00')
-                              : null,
-                          child: const Text('OFF'),
-                        ),
-                      ),
-                      const SizedBox(height: _spacingSm),
-
-                      // Favorites row — always 4 slots
-                      Row(
-                        children: List.generate(4, (i) {
-                          final code = _favorites[i];
-                          final canAdd =
-                              code == null &&
-                              !_favorites.contains(_selectedTestPattern);
-                          return Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(
-                                left: i > 0 ? _spacingXs : 0,
-                              ),
-                              child: _PatternSlot(
-                                code: code,
-                                iconPath: code != null
-                                    ? _testPatternIcons[code]
-                                    : null,
-                                label: code != null
-                                    ? _testPatternOptions[code]
-                                    : null,
-                                selectedLabel: canAdd
-                                    ? (_testPatternOptions[_selectedTestPattern] ??
-                                          _selectedTestPattern)
-                                    : null,
-                                onSend: code != null && hasSelection
-                                    ? () => ref
-                                          .read(workspaceProvider.notifier)
-                                          .sendCommandToSelected(code)
-                                    : null,
-                                onAdd: canAdd ? () => _addFavorite(i) : null,
-                                onClear: code != null
-                                    ? () => _clearFavorite(i)
-                                    : null,
-                              ),
-                            ),
-                          );
-                        }),
-                      ),
-                      const SizedBox(height: _spacingSm),
-
-                      // Pattern dropdown + Send button
-                      _DropdownRow(
-                        options: _testPatternOptions,
-                        selectedValue: _selectedTestPattern,
-                        onChanged: (val) =>
-                            setState(() => _selectedTestPattern = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(_selectedTestPattern)
-                            : null,
-                        menuHeight: 300,
-                        iconBuilder: _testPatternIconBuilder,
-                      ),
-                      const SizedBox(height: _spacingLg),
-                    ],
-                  ),
-
-                  // ── System Tab ───────────────────────────────────────────
-                  ListView(
-                    padding: const EdgeInsets.all(_spacingMd),
-                    children: [
-                      // System
-                      _buildGroupHeader(context, 'System'),
-                      _DropdownRow(
-                        title: 'Picture Mode',
-                        options: _pictureModeOptions,
-                        selectedValue: _selectedPictureMode,
-                        onChanged: (val) =>
-                            setState(() => _selectedPictureMode = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(_selectedPictureMode)
-                            : null,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      _DropdownRow(
-                        title: 'Back Color',
-                        options: _backColorOptions,
-                        selectedValue: _selectedBackColor,
-                        onChanged: (val) =>
-                            setState(() => _selectedBackColor = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(_selectedBackColor)
-                            : null,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      _DropdownRow(
-                        title: 'Startup Logo',
-                        options: _startupLogoOptions,
-                        selectedValue: _selectedStartupLogo,
-                        onChanged: (val) =>
-                            setState(() => _selectedStartupLogo = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(_selectedStartupLogo)
-                            : null,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      _DropdownRow(
-                        title: 'Projection Method',
-                        options: _projectionMethodOptions,
-                        selectedValue: _selectedProjectionMethod,
-                        onChanged: (val) =>
-                            setState(() => _selectedProjectionMethod = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(
-                                    _selectedProjectionMethod,
-                                  )
-                            : null,
-                        menuHeight: 300,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      const SizedBox(height: _spacingSm),
-                      // Shutter Settings
-                      _buildGroupHeader(context, 'Shutter Settings'),
-                      _DropdownRow(
-                        title: 'Fade In',
-                        options: _shutterFadeInOptions,
-                        selectedValue: _selectedShutterFadeIn,
-                        onChanged: (val) =>
-                            setState(() => _selectedShutterFadeIn = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(_selectedShutterFadeIn)
-                            : null,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      _DropdownRow(
-                        title: 'Fade Out',
-                        options: _shutterFadeOutOptions,
-                        selectedValue: _selectedShutterFadeOut,
-                        onChanged: (val) =>
-                            setState(() => _selectedShutterFadeOut = val),
-                        onSet: hasSelection
-                            ? () => ref
-                                  .read(workspaceProvider.notifier)
-                                  .sendCommandToSelected(
-                                    _selectedShutterFadeOut,
-                                  )
-                            : null,
-                      ),
-                      const SizedBox(height: _spacingMd),
-                      const SizedBox(height: _spacingSm),
-                      // Quad Pixel Drive
-                      _buildGroupHeader(context, 'Quad Pixel Drive'),
-                      _buildCommandPair(
-                        'On',
-                        'VXX:QPDI1=+00001',
-                        'Off',
-                        'VXX:QPDI1=+00000',
-                        enabled: hasSelection,
-                      ),
-                      const SizedBox(height: _spacingLg),
-                    ],
-                  ),
-
-                  // ── Custom Tab ───────────────────────────────────────────
-                  _CustomCommandsTab(hasSelection: hasSelection),
-                ],
-              ),
-            ),
-          ],
         ),
       ),
     );
   }
-}
 
-// ── Custom Commands Tab ───────────────────────────────────────────────────────
+  /// What Escape does here once nothing nearer took it: ends Edit mode, or
+  /// closes the find bar.
+  void _escape() {
+    if (_editing) {
+      _endEditing();
+    } else {
+      // The key is down now: its repeats must not do the next thing (leave
+      // Alignment mode, press the button the focus goes back to).
+      swallowHeldAnswerKeys();
+      _closeSearch();
+    }
+  }
 
-class _CustomCommandsTab extends ConsumerWidget {
-  final bool hasSelection;
+  /// Ends Edit mode as Done does: the focus goes to the Edit panel button,
+  /// not to whatever the closing cards leave it on.
+  void _endEditing() {
+    setState(() => _editing = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _editButton.requestFocus();
+    });
+  }
 
-  const _CustomCommandsTab({required this.hasSelection});
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    // Escape that nothing nearer used (a name being edited, an open menu or
+    // popover take theirs first) ends Edit mode, as Done does, or closes the
+    // find bar.
+    if ((_editing || _searching) &&
+        event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _escape();
+      return KeyEventResult.handled;
+    }
+    return dropHeldAnswerKeyRepeats(node, event);
+  }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final commands = ref.watch(customCommandsProvider);
-    final notifier = ref.read(customCommandsProvider.notifier);
-
-    return Column(
-      children: [
-        if (commands.isEmpty)
-          Expanded(
-            child: Center(
-              child: Text(
-                'No custom commands yet',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
+  Widget _bar(BuildContext context) {
+    return Container(
+      width: ControlBarMetrics.width,
+      decoration: BoxDecoration(
+        color: DialogSurfaces.of(context).body,
+        border: Border(
+          left: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ControlBarMetrics.gutter,
+              ControlBarMetrics.gutter,
+              ControlBarMetrics.gutter,
+              0,
             ),
-          )
-        else
-          Expanded(
-            child: ReorderableListView.builder(
-              padding: const EdgeInsets.only(bottom: 8),
-              buildDefaultDragHandles: false,
-              itemCount: commands.length,
-              onReorder: notifier.reorder,
-              itemBuilder: (context, index) {
-                final cmd = commands[index];
-                return _CustomCommandTile(
-                  key: ValueKey(cmd.id),
-                  index: index,
-                  command: cmd,
-                  hasSelection: hasSelection,
-                  onRun: () => ref
-                      .read(workspaceProvider.notifier)
-                      .sendCommandToSelected(cmd.command),
-                  onEdit: () => showDialog(
-                    context: context,
-                    builder: (_) => CustomCommandDialog(existing: cmd),
-                  ),
-                  onDelete: () => showDialog(
-                    context: context,
-                    builder: (_) => AlertDialog(
-                      title: const Text('Delete Command'),
-                      content: Text(
-                        'Are you sure you want to delete "${cmd.name}"?',
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          onPressed: () {
-                            notifier.remove(cmd.id);
-                            Navigator.of(context).pop();
-                          },
-                          child: const Text('Delete'),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
+            child: ControlBarTabRow(
+              selected: _tab,
+              onChanged: (tab) {
+                // The find bar belongs to the Panel tab: leaving it closes it
+                // (the click or key that left already moved the focus).
+                if (tab == ControlBarTab.general) _closeSearch(refocus: false);
+                setState(() {
+                  _tab = tab;
+                  // Edit mode belongs to the Panel tab: leaving it ends it.
+                  if (tab == ControlBarTab.general) _editing = false;
+                });
+              },
+              editing: _editing,
+              editFocusNode: _editButton,
+              menuFocusNode: _menuButton,
+              onSearch: () => _openSearch(opener: _menuButton),
+              onEditingChanged: (editing) {
+                // Search and Edit mode exclude each other: the bar closes
+                // first, and the focus goes to the Done button below.
+                if (editing) _closeSearch(refocus: false);
+                setState(() {
+                  _editing = editing;
+                  // The pencil on General opens the Panel: that is what there
+                  // is to edit.
+                  if (editing) _tab = ControlBarTab.panel;
+                });
+                if (editing) _editButton.requestFocus();
               },
             ),
           ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              icon: const Icon(Icons.add, size: 16),
-              label: const Text('Add Command'),
-              onPressed: () => showDialog(
-                context: context,
-                builder: (_) => const CustomCommandDialog(),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _CustomCommandTile extends StatelessWidget {
-  final int index;
-  final CustomCommand command;
-  final bool hasSelection;
-  final VoidCallback onRun;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  const _CustomCommandTile({
-    super.key,
-    required this.index,
-    required this.command,
-    required this.hasSelection,
-    required this.onRun,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: [
-          // Drag handle — functional via ReorderableDragStartListener
-          ReorderableDragStartListener(
-            index: index,
-            child: Icon(
-              Icons.drag_handle,
-              size: 18,
-              color: Theme.of(context).colorScheme.onSurfaceVariant
-                  .withValues(alpha: 0.5),
-            ),
-          ),
-          const SizedBox(width: 8),
-          // Name + command
+          // Every tab stays built, so picks in its dropdowns, the open Lens
+          // setup and the scroll position survive a tab switch.
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  command.name,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
+            child: PanelEditScope(
+              editing: _editing,
+              child: IndexedStack(
+                index: _tab.index,
+                children: [
+                  const GeneralTab(),
+                  PanelTab(
+                    searching: _searching,
+                    searchRequest: _searchRequest,
+                    onCloseSearch: _closeSearch,
                   ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  command.command,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 4),
-          // Actions
-          SizedBox(
-            height: 28,
-            child: FilledButton.tonal(
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                textStyle: const TextStyle(fontSize: 12),
+                ],
               ),
-              onPressed: hasSelection ? onRun : null,
-              child: const Text('Run'),
             ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            iconSize: 16,
-            onPressed: onEdit,
-            visualDensity: VisualDensity.compact,
-          ),
-          IconButton(
-            icon: const Icon(Icons.delete_outline),
-            iconSize: 16,
-            onPressed: onDelete,
-            visualDensity: VisualDensity.compact,
           ),
         ],
       ),
@@ -1055,245 +249,18 @@ class _CustomCommandTile extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+/// Dismiss, for the page switcher's Escape: it ends Edit mode or closes the
+/// find bar, and is off (so the switcher keeps its own way) when there is
+/// neither to end.
+class _EscapeAction extends Action<DismissIntent> {
+  _EscapeAction({required this.isActive, required this.run});
 
-/// Reusable dropdown row: optional label + DropdownMenu + Set button.
-class _DropdownRow extends StatelessWidget {
-  final String? title;
-  final Map<String, String> options;
-  final String selectedValue;
-  final void Function(String) onChanged;
-  final VoidCallback? onSet;
-  final double menuHeight;
-
-  /// Optional icon per key — shown in the text field (leading) and each entry.
-  final Widget? Function(String key)? iconBuilder;
-
-  const _DropdownRow({
-    this.title,
-    required this.options,
-    required this.selectedValue,
-    required this.onChanged,
-    this.onSet,
-    this.menuHeight = 250,
-    this.iconBuilder,
-  });
-
-  static const _borderRadius = BorderRadius.all(Radius.circular(100));
+  final bool Function() isActive;
+  final VoidCallback run;
 
   @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (title != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(
-              title!,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: colorScheme.onSurface.withValues(alpha: 0.55),
-              ),
-            ),
-          ),
-        Row(
-          children: [
-            Expanded(
-              child: Theme(
-                data: Theme.of(context).copyWith(
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  iconButtonTheme: IconButtonThemeData(
-                    style: IconButton.styleFrom(
-                      minimumSize: Size.zero,
-                      padding: EdgeInsets.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                  ),
-                ),
-                child: DropdownMenu<String>(
-                  requestFocusOnTap: false,
-                  enableFilter: false,
-                  expandedInsets: EdgeInsets.zero,
-                  menuHeight: menuHeight,
-                  leadingIcon: iconBuilder != null
-                      ? UnconstrainedBox(
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 14, right: 4),
-                            child:
-                                iconBuilder!(selectedValue) ??
-                                const SizedBox.shrink(),
-                          ),
-                        )
-                      : null,
-                  trailingIcon: const UnconstrainedBox(
-                    child: Icon(Icons.arrow_drop_down, size: 20),
-                  ),
-                  inputDecorationTheme: InputDecorationTheme(
-                    constraints: const BoxConstraints.tightFor(height: 32),
-                    isDense: true,
-                    contentPadding: EdgeInsets.only(
-                      left: iconBuilder != null ? 0 : 10,
-                      right: 10,
-                    ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minHeight: 32,
-                      minWidth: 32,
-                    ),
-                    suffixIconConstraints: const BoxConstraints(
-                      minHeight: 32,
-                      minWidth: 32,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: _borderRadius,
-                      borderSide: BorderSide(color: colorScheme.outline),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: _borderRadius,
-                      borderSide: BorderSide(color: colorScheme.outline),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: _borderRadius,
-                      borderSide: BorderSide(
-                        color: colorScheme.primary,
-                        width: 2,
-                      ),
-                    ),
-                  ),
-                  initialSelection: selectedValue,
-                  dropdownMenuEntries: options.entries
-                      .map(
-                        (e) => DropdownMenuEntry<String>(
-                          value: e.key,
-                          label: e.value,
-                          leadingIcon: iconBuilder?.call(e.key),
-                        ),
-                      )
-                      .toList(),
-                  onSelected: (val) {
-                    if (val != null) onChanged(val);
-                  },
-                ),
-              ),
-            ),
-            const SizedBox(width: _ControlBarState._spacingSm),
-            OutlinedButton(onPressed: onSet, child: const Text('Set')),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// One cell in the always-visible 4-slot favorites row.
-///
-/// Empty slot: click saves the currently selected test pattern.
-/// Filled slot: normal click sends the command; Ctrl+click clears the slot.
-class _PatternSlot extends StatelessWidget {
-  final String? code;
-  final String? iconPath;
-  final String? label;
-
-  /// Label of the currently selected pattern — used for the empty-slot tooltip.
-  final String? selectedLabel;
-  final VoidCallback? onSend;
-  final VoidCallback? onAdd;
-  final VoidCallback? onClear;
-
-  const _PatternSlot({
-    this.code,
-    this.iconPath,
-    this.label,
-    this.selectedLabel,
-    this.onSend,
-    this.onAdd,
-    this.onClear,
-  });
-
-  static final _slotStyle = OutlinedButton.styleFrom(
-    padding: EdgeInsets.zero,
-    minimumSize: const Size(0, 36),
-    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  );
+  bool isEnabled(DismissIntent intent) => isActive();
 
   @override
-  Widget build(BuildContext context) {
-    if (code == null) {
-      // Empty slot — click to save the current dropdown selection.
-      final tip = selectedLabel != null ? 'Save "$selectedLabel"' : '';
-      final button = OutlinedButton(
-        style: _slotStyle,
-        onPressed: onAdd,
-        child: Icon(
-          Icons.add,
-          size: 14,
-          color: onAdd != null
-              ? Theme.of(context).colorScheme.onSurfaceVariant
-              : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.25),
-        ),
-      );
-      return tip.isEmpty ? button : CustomTooltip(message: tip, child: button);
-    }
-    // Filled slot — normal click sends, Ctrl+click clears.
-    return CustomTooltip(
-      message: '${label ?? code!}\nCtrl+click to remove',
-      child: OutlinedButton(
-        style: _slotStyle,
-        onPressed: () {
-          if (HardwareKeyboard.instance.isControlPressed) {
-            onClear?.call();
-          } else {
-            onSend?.call();
-          }
-        },
-        child: iconPath != null
-            ? SvgPicture.asset(iconPath!, width: 18, height: 18)
-            : FittedBox(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Text(
-                    label ?? code!,
-                    style: const TextStyle(fontSize: 10),
-                  ),
-                ),
-              ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _SvgBtn extends StatelessWidget {
-  final String assetPath;
-  final VoidCallback? onPressed;
-
-  static const double _size = 40;
-
-  const _SvgBtn({required this.assetPath, required this.onPressed});
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: _size,
-      height: _size,
-      child: IconButton.outlined(
-        padding: EdgeInsets.zero,
-        icon: SvgPicture.asset(
-          assetPath,
-          width: 20,
-          height: 20,
-          colorFilter: ColorFilter.mode(
-            Theme.of(context).iconTheme.color ?? Colors.black,
-            BlendMode.srcIn,
-          ),
-        ),
-        onPressed: onPressed,
-      ),
-    );
-  }
+  void invoke(DismissIntent intent) => run();
 }

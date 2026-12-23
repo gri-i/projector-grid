@@ -8,19 +8,31 @@ part of 'custom_commands_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// The raw commands of the panel as a flat list in panel order (pages, cards,
+/// items), with the API the custom commands always had, so OSC, schedules
+/// and the command dialog read and change them without knowing the panel.
+/// The panel owns the data and the file.
 
 @ProviderFor(CustomCommandsNotifier)
 final customCommandsProvider = CustomCommandsNotifierProvider._();
 
+/// The raw commands of the panel as a flat list in panel order (pages, cards,
+/// items), with the API the custom commands always had, so OSC, schedules
+/// and the command dialog read and change them without knowing the panel.
+/// The panel owns the data and the file.
 final class CustomCommandsNotifierProvider
     extends $NotifierProvider<CustomCommandsNotifier, List<CustomCommand>> {
+  /// The raw commands of the panel as a flat list in panel order (pages, cards,
+  /// items), with the API the custom commands always had, so OSC, schedules
+  /// and the command dialog read and change them without knowing the panel.
+  /// The panel owns the data and the file.
   CustomCommandsNotifierProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
         name: r'customCommandsProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -42,13 +54,18 @@ final class CustomCommandsNotifierProvider
 }
 
 String _$customCommandsNotifierHash() =>
-    r'0a0caca4cae7634d93255bf67e5e4d296c873628';
+    r'a2562b49dfc8bce723f2595bb6fb6a2ed9a9929f';
+
+/// The raw commands of the panel as a flat list in panel order (pages, cards,
+/// items), with the API the custom commands always had, so OSC, schedules
+/// and the command dialog read and change them without knowing the panel.
+/// The panel owns the data and the file.
 
 abstract class _$CustomCommandsNotifier extends $Notifier<List<CustomCommand>> {
   List<CustomCommand> build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<List<CustomCommand>, List<CustomCommand>>;
     final element =
         ref.element
@@ -58,6 +75,6 @@ abstract class _$CustomCommandsNotifier extends $Notifier<List<CustomCommand>> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

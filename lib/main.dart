@@ -1,14 +1,23 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
+import 'core/services/app_log_file.dart';
+import 'core/services/device_setup_credentials.dart';
+import 'core/services/launch_args.dart';
+import 'core/services/mac_config_migration.dart';
 import 'core/services/window_prefs_service.dart';
+import 'core/window/title_bar_appearance.dart';
+import 'features/workspace/presentation/providers/app_settings_provider.dart';
 
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, exit, stderr;
 
 /// Whether a window at [prefs]'s saved geometry would land visibly on one of
 /// the currently-connected displays.
@@ -40,9 +49,91 @@ Future<bool> _isPositionOnScreen(WindowPrefs prefs) async {
   }
 }
 
-void main() async {
+/// Internal errors go to the app log only, never to the UI;
+/// the console still shows them in a debug run.
+void _logInternalErrors() {
+  final presentError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    presentError?.call(details);
+    final context = details.context;
+    AppLog.error(
+      context == null ? 'Flutter' : 'Flutter, $context',
+      details.exception,
+      details.stack,
+    );
+  };
+  final consolePrint = debugPrint;
+  PlatformDispatcher.instance.onError = (error, stack) {
+    consolePrint('Uncaught: $error\n$stack');
+    AppLog.error('Uncaught', error, stack);
+    return true;
+  };
+  // What only reached the console (an unreadable OSC message, a failed
+  // send) is lost in a release build otherwise.
+  debugPrint = (message, {wrapWidth}) {
+    consolePrint(message, wrapWidth: wrapWidth);
+    if (message != null) AppLog.info(message);
+  };
+}
+
+void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Before the log starts and before any per-user file is read.
+  final ({String path, bool fromArg}) configDir;
+  try {
+    configDir = applyLaunchArgs(args);
+  } on ConfigDirNotWritable catch (e) {
+    stderr.writeln(e.message);
+    exit(2);
+  }
+
+  // Also before the log starts: it would create the new folder and the
+  // migration then skips.
+  final migration = await migrateConfigAtStartup(
+    isMacOS: Platform.isMacOS,
+    configDirFromArg: configDir.fromArg,
+    home: Platform.environment['HOME'] ?? '',
+    newDir: configDir.path,
+  );
+
+  final package = await PackageInfo.fromPlatform();
+  AppLog.start(
+    appVersion:
+        '${package.version}+${package.buildNumber}'
+        '${kReleaseMode ? '' : (kProfileMode ? ', profile' : ', debug')}',
+    os: '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
+  );
+  // App log only (info): an agent checking a live run reads it there, and
+  // the Event Log has no use for it.
+  AppLog.info(
+    'Config dir: ${configDir.path} '
+    '(${configDir.fromArg ? 'from --config-dir' : 'default'})',
+  );
+  if (migration.isProblem) {
+    AppLog.warn(migration.logLine);
+  } else {
+    AppLog.info(migration.logLine);
+  }
+  final setupNote = deviceSetupBuildNote(deviceSetupAccount);
+  if (setupNote != null) AppLog.info(setupNote);
+  _logInternalErrors();
+
+  // The bundled fonts' OFL licences, alongside the packages' own on the
+  // Third-party licenses page.
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'Inter',
+    ], await rootBundle.loadString('assets/fonts/inter/OFL.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'Plus Jakarta Sans',
+    ], await rootBundle.loadString('assets/fonts/plus_jakarta_sans/OFL.txt'));
+    yield LicenseEntryWithLineBreaks(const [
+      'IBM Plex Mono',
+    ], await rootBundle.loadString('assets/fonts/ibm_plex_mono/OFL.txt'));
+  });
+
+  final container = ProviderContainer();
   if (Platform.isWindows || Platform.isMacOS || Platform.isLinux) {
     await windowManager.ensureInitialized();
 
@@ -66,6 +157,15 @@ void main() async {
     await windowManager.setPreventClose(true);
 
     windowManager.waitUntilReadyToShow(windowOptions, () async {
+      // The title bar gets the app theme before the window shows (no flash).
+      if (Platform.isMacOS) {
+        await applyTitleBarBrightness(
+          titleBarBrightness(
+            container.read(appSettingsProvider).themeMode,
+            PlatformDispatcher.instance.platformBrightness,
+          ),
+        );
+      }
       final prefs = savedPrefs;
       if (prefs != null) {
         await windowManager.setPosition(Offset(prefs.x, prefs.y));
@@ -78,7 +178,7 @@ void main() async {
     });
   }
 
-  runApp(const ProviderScope(child: MyApp()));
+  runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
 }
 
 /// Persists window size/position/maximized-state across launches.

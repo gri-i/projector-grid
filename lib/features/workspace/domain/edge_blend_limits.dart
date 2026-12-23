@@ -1,0 +1,46 @@
+/// Edge Blending raster and value limits.
+/// The app's limits are stricter than the projector's own; anything set
+/// elsewhere that breaks the rule shows up as ER402 or a read-back.
+library;
+
+import 'dart:math';
+
+import 'blend_edge.dart';
+import 'geometry_values.dart';
+
+typedef EdgeBlendRaster = ({int h, int v});
+
+/// The blend raster is a property of the model tier, not of the Quad Pixel
+/// Drive toggle (the limits are identical with QPD on and off). An unknown or
+/// unreadable model gets the WUXGA raster, the smallest one.
+EdgeBlendRaster edgeBlendRasterFor(String model) =>
+    switch (quadPixelTierFor(model)) {
+      QuadPixelTier.a => (h: 3840, v: 2400),
+      // Unconfirmed: no Tier B unit tested; ER402 read-back covers it.
+      QuadPixelTier.b => (h: 5120, v: 3200),
+      QuadPixelTier.none => (h: 1920, v: 1200),
+    };
+
+/// The raster length [edge]'s values are measured along.
+int edgeBlendSpan(EdgeBlendRaster raster, BlendEdge edge) =>
+    edge.isHorizontal ? raster.h : raster.v;
+
+/// How far in from its raster edge an edge's border line sits: the black
+/// border is measured from the zone end (Start + Width), not from the
+/// raster edge.
+int blendLineDepth({
+  required int start,
+  required int width,
+  required int border,
+}) => start + width + border;
+
+/// The ceiling of one of an edge's Start, Width or Border: an
+/// edge's border line never passes the opposite edge's (the no-crossing
+/// rule), so the value gets what the span leaves after [oppositeLine] and the
+/// edge's own other two values ([ownRest]). The projector itself lets the
+/// lines cross; this rule implies every limit it enforces.
+int maxBlendValue({
+  required int span,
+  required int oppositeLine,
+  required int ownRest,
+}) => max(0, span - oppositeLine - ownRest);

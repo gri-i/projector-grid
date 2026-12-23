@@ -1,18 +1,35 @@
-import 'dart:io' show Platform;
+import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../../../core/keyboard/primary_shortcut.dart';
+import '../../../../core/services/app_log_file.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../providers/alert_notifications_provider.dart';
+import '../providers/alerts_provider.dart';
+import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
+import '../providers/osc_provider.dart';
+import '../providers/panel_open_edits_provider.dart';
+import '../providers/update_provider.dart';
+import '../providers/warp_window_close_guard_provider.dart';
+import '../providers/web_server_provider.dart';
 import '../providers/project_provider.dart';
 import '../providers/workspace_provider.dart';
+import '../widgets/alignment_banner.dart';
+import '../widgets/common/focus_ring.dart';
 import '../widgets/control_bar.dart';
 import '../widgets/event_log_panel.dart';
 import '../widgets/mac_menu_bar.dart';
+import '../widgets/monitoring/monitoring_shortcuts.dart';
 import '../widgets/projector_workspace.dart';
 import '../widgets/monitoring_table.dart';
+import '../widgets/project_file_failure_dialog.dart';
 import '../widgets/status_bar.dart';
 import '../widgets/toolbar.dart';
 import '../widgets/top_menu_bar.dart';
@@ -33,10 +50,6 @@ class _SaveAsProjectIntent extends Intent {
   const _SaveAsProjectIntent();
 }
 
-class _ExitIntent extends Intent {
-  const _ExitIntent();
-}
-
 class _RefreshIntent extends Intent {
   const _RefreshIntent();
 }
@@ -47,6 +60,10 @@ class _ShowControlsIntent extends Intent {
 
 class _ShowMonitoringIntent extends Intent {
   const _ShowMonitoringIntent();
+}
+
+class _ToggleAlignmentIntent extends Intent {
+  const _ToggleAlignmentIntent();
 }
 
 class MainWorkspaceScreen extends ConsumerStatefulWidget {
@@ -95,7 +112,13 @@ class _WorkspaceBodyState extends ConsumerState<_WorkspaceBody> {
     // have already updated before we call requestFocus.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      (isMonitoring ? _monitoringScopeNode : _controlsScopeNode).requestFocus();
+      // setFirstFocus on the scope above both views: with the focus in this
+      // route it focuses the view as requestFocus does; with a dialog holding
+      // the focus it only moves the view to the top of the focus history, so
+      // the dialog keeps its keys and the view is focused when it closes.
+      FocusScope.of(
+        context,
+      ).setFirstFocus(isMonitoring ? _monitoringScopeNode : _controlsScopeNode);
     });
   }
 
@@ -113,19 +136,23 @@ class _WorkspaceBodyState extends ConsumerState<_WorkspaceBody> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        // Reserve at least 150px for the workspace above the log panel.
+        // The log can grow until 150 px are left above it (the status bar
+        // included), so the view never disappears behind it.
         const minWorkspaceHeight = 150.0;
-        final maxLogHeight = (constraints.maxHeight - minWorkspaceHeight).clamp(
+        final maxLogHeight = math.max(
           EventLogPanel.minHeight,
-          EventLogPanel.defaultHeight,
+          constraints.maxHeight - minWorkspaceHeight,
         );
 
+        // Each major section gets its own RepaintBoundary so a repaint in one
+        // (e.g. the StatusBar poll spinner, or a card being dragged in the
+        // workspace) can't bubble up and force the others to re-rasterize.
         return Column(
           children: [
             // Shared above the Controls/Monitoring switch (rather than
             // nested inside the Controls branch) so it stays visible in
             // both views instead of disappearing in Monitoring.
-            const StatusBar(),
+            const RepaintBoundary(child: StatusBar()),
             Expanded(
               child: IndexedStack(
                 index: isMonitoringView ? 1 : 0,
@@ -134,19 +161,33 @@ class _WorkspaceBodyState extends ConsumerState<_WorkspaceBody> {
                     node: _controlsScopeNode,
                     child: const Row(
                       children: [
-                        Expanded(child: ProjectorWorkspace()),
-                        ControlBar(),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              AlignmentBanner(),
+                              Expanded(
+                                child: RepaintBoundary(
+                                  child: ProjectorWorkspace(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        RepaintBoundary(child: ControlBar()),
                       ],
                     ),
                   ),
-                  FocusScope(
-                    node: _monitoringScopeNode,
-                    child: const MonitoringTable(),
+                  MonitoringShortcuts(
+                    child: FocusScope(
+                      node: _monitoringScopeNode,
+                      child: const RepaintBoundary(child: MonitoringTable()),
+                    ),
                   ),
                 ],
               ),
             ),
-            if (showLogs) EventLogPanel(maxHeight: maxLogHeight),
+            if (showLogs)
+              RepaintBoundary(child: EventLogPanel(maxHeight: maxLogHeight)),
           ],
         );
       },
@@ -163,15 +204,20 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     super.initState();
     windowManager.addListener(this);
     windowManager.setPreventClose(true);
-    if (Platform.isMacOS) {
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
       _quitChannel.setMethodCallHandler(_handleQuitChannelCall);
     }
+    // The provider waits its own delay, so the check never competes with the
+    // project load and the first poll.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(updateProvider.notifier).startupCheck();
+    });
   }
 
   @override
   void dispose() {
     windowManager.removeListener(this);
-    if (Platform.isMacOS) {
+    if (defaultTargetPlatform == TargetPlatform.macOS) {
       _quitChannel.setMethodCallHandler(null);
     }
     super.dispose();
@@ -183,7 +229,50 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   Future<bool> _handleQuitChannelCall(MethodCall call) async {
     if (call.method != 'confirmQuit') return true;
     if (!mounted) return true;
-    return TopMenuBar.confirmUnsavedChanges(context, ref);
+    // A "no" here would call off the quit that is still waiting for its
+    // answer, so a second one gets the same.
+    if (_ending case final ending?) return ending;
+    FocusRing.hideUntilNextKey();
+    return _endOnce(() async {
+      ref.read(panelOpenEditsProvider).settle();
+      if (!await _prepareToEnd()) return false;
+      AppLog.stop();
+      return true;
+    });
+  }
+
+  /// The close or quit under way, with whether it ends the app. Stays set once
+  /// it does.
+  Future<bool>? _ending;
+
+  Future<bool> _endOnce(Future<bool> Function() end) async {
+    final done = Completer<bool>();
+    _ending = done.future;
+    var ended = false;
+    try {
+      return ended = await end();
+    } finally {
+      if (!ended) _ending = null;
+      done.complete(ended);
+    }
+  }
+
+  /// Puts projectors back before the app goes away. Bounded so an
+  /// unreachable projector can't hold up quitting; any shutter fade left
+  /// zeroed is restored on the next launch.
+  Future<void> _leaveAlignmentMode() => ref
+      .read(alignmentProvider.notifier)
+      .exit()
+      .timeout(const Duration(seconds: 5), onTimeout: () {});
+
+  /// Everything that has to be put right on the projectors before the app
+  /// goes: Alignment mode, and the Free grid sessions (a write that runs is
+  /// waited for, the grid overlay and the cursor are taken off). The Free grid
+  /// part returns at once when no session has anything to settle, and is
+  /// bounded at about 10 s.
+  Future<void> _releaseProjectors() async {
+    await _leaveAlignmentMode();
+    await ref.read(warpWindowCloseGuardProvider).settle();
   }
 
   /// `windowManager.destroy()` always calls `NSApp.terminate(nil)` under the
@@ -191,7 +280,7 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
   /// macOS. Call this right before `destroy()` in a path that already ran
   /// its own confirmation, so that re-entry doesn't prompt a second time.
   static Future<void> _markTerminationApproved() async {
-    if (!Platform.isMacOS) return;
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
     try {
       await _quitChannel.invokeMethod('markTerminationApproved');
     } catch (_) {
@@ -216,84 +305,180 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
     windowManager.setTitle(title);
   }
 
+  /// The one place a failed project save or open reaches the user, whichever
+  /// menu, shortcut or close flow started it. It never closes the window: that
+  /// stays with [onWindowClose].
+  Future<void> _showProjectFailure(ProjectFileFailure failure) async {
+    final project = ref.read(projectStateProvider.notifier);
+    final workspace = ref.read(workspaceProvider.notifier);
+    final failed = workspace.projectGeneration();
+    project.clearFailure();
+    if (!await showProjectFileFailure(context, failure) || !mounted) return;
+    if (workspace.projectGeneration() == failed) {
+      await project.saveProjectAs();
+      return;
+    }
+    // Another project was opened under the dialog: Save As would save that.
+    await showProjectFileFailure(
+      context,
+      ProjectFileFailure(
+        ProjectFileFailureKind.saveClosedProject,
+        failure.path,
+      ),
+    );
+  }
+
   @override
   void onWindowClose() async {
     if (!mounted) {
+      AppLog.stop();
       windowManager.destroy();
       return;
     }
-    final canProceed = await TopMenuBar.confirmUnsavedChanges(context, ref);
-    if (canProceed) {
-      await _markTerminationApproved();
-      await windowManager.destroy();
+    // The native close button is no Flutter pointer press.
+    FocusRing.hideUntilNextKey();
+    await _closeApp();
+  }
+
+  /// Makes everything ready for the app to end; false keeps it open. A save
+  /// still being written is waited for first: the app would take it along, and
+  /// only after it is known what is left to ask about. One that fails keeps the
+  /// app open with its failure shown. Then come the question and the
+  /// projectors. All this takes time and the window stays usable, so what was
+  /// changed or saved meanwhile starts another round. Projectors already put
+  /// back are left alone then.
+  ///
+  /// [beforeClose] runs once nothing is left to ask or to write. It can wait
+  /// for the user too, so the same is looked at once more after it, but it
+  /// cannot be taken back: from there on the app ends, and the question offers
+  /// no Cancel and is asked until it is answered.
+  Future<bool> _prepareToEnd({Future<bool> Function()? beforeClose}) async {
+    final project = ref.read(projectStateProvider.notifier);
+    var mustEnd = false;
+    int? asked;
+    while (true) {
+      if (!await project.savesDone() && !mustEnd) return false;
+      if (!mounted) return true;
+      if (project.unsavedSince(asked)) {
+        if (await TopMenuBar.confirmUnsavedChanges(
+          context,
+          ref,
+          canCancel: !mustEnd,
+          // They would ask while the projectors are put back.
+          then: project.dropWaiting,
+        )) {
+          asked = project.changes();
+        } else if (!mustEnd) {
+          return false;
+        }
+        // A save may have begun while the question was up.
+        continue;
+      }
+      await _releaseProjectors();
+      if (project.saving() || project.unsavedSince(asked)) continue;
+      if (beforeClose == null || mustEnd) return true;
+      if (!await beforeClose()) return false;
+      mustEnd = true;
     }
+  }
+
+  /// The one close sequence: the window close, the Exit shortcut and the
+  /// update install all end the app here. Settles a panel name still being
+  /// typed, runs [_prepareToEnd] (Cancel or a [beforeClose] that gives false
+  /// leave the app open) and destroys the window. Does nothing while a close
+  /// or quit is under way. Returns whether it closed the app.
+  Future<bool> _closeApp({Future<bool> Function()? beforeClose}) async {
+    if (_ending != null) return false;
+    return _endOnce(() async {
+      ref.read(panelOpenEditsProvider).settle();
+      if (!await _prepareToEnd(beforeClose: beforeClose)) return false;
+      await _markTerminationApproved();
+      AppLog.stop();
+      await windowManager.destroy();
+      return true;
+    });
+  }
+
+  /// *Install and Restart* of the update dialog: the close sequence with the
+  /// installer started as its last step, as it waits for the app to end only
+  /// for so long. Cancelling the unsaved changes question, or a close already
+  /// under way, puts the update back to ready; a failed start has set the
+  /// error state already.
+  Future<void> _installUpdate() async {
+    FocusRing.hideUntilNextKey();
+    final notifier = ref.read(updateProvider.notifier);
+    var tried = false;
+    await _closeApp(
+      beforeClose: () {
+        tried = true;
+        return notifier.startInstaller();
+      },
+    );
+    if (!tried && mounted) notifier.cancelInstall();
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(projectStateProvider, (_, next) => _updateWindowTitle(next));
+    ref.listen(projectStateProvider, (previous, next) {
+      _updateWindowTitle(next);
+      final failure = next.failure;
+      if (failure != null && !identical(failure, previous?.failure)) {
+        _showProjectFailure(failure);
+      }
+    });
+
+    ref.listen(updateProvider.select((s) => s.phase), (previous, next) {
+      if (next == UpdatePhase.installing &&
+          previous != UpdatePhase.installing) {
+        _installUpdate();
+      }
+    });
 
     final projectNotifier = ref.read(projectStateProvider.notifier);
     final workspaceNotifier = ref.read(workspaceProvider.notifier);
 
+    // Force the keepAlive OSC provider to build on launch so it can restore a
+    // persisted "OSC enabled" setting. Nothing else reads it until the user
+    // opens Preferences, and a lazy keepAlive provider doesn't self-instantiate.
+    ref.read(oscProvider.notifier);
+    // Same for the Web Access server.
+    ref.read(webServerProvider.notifier);
+    // Same for Alignment mode: it restores shutter fades a previous session
+    // left zeroed as soon as those projectors come online.
+    ref.read(alignmentProvider.notifier);
+    // Same for alerts: they must evaluate every poll, watched or not, and
+    // reach the operator as notifications and sound.
+    ref.read(alertsProvider.notifier);
+    ref.read(alertNotificationsProvider);
+
     return MacMenuBar(
       child: Shortcuts(
         shortcuts: {
-          const SingleActivator(LogicalKeyboardKey.keyN, control: true):
-              const _NewProjectIntent(),
-          const SingleActivator(LogicalKeyboardKey.keyO, control: true):
-              const _OpenProjectIntent(),
-          const SingleActivator(LogicalKeyboardKey.keyS, control: true):
-              const _SaveProjectIntent(),
-          const SingleActivator(
-            LogicalKeyboardKey.keyS,
-            control: true,
-            shift: true,
-          ): const _SaveAsProjectIntent(),
-          const SingleActivator(LogicalKeyboardKey.keyQ, control: true):
-              const _ExitIntent(),
+          primaryShortcut(LogicalKeyboardKey.keyN): const _NewProjectIntent(),
+          primaryShortcut(LogicalKeyboardKey.keyO): const _OpenProjectIntent(),
+          primaryShortcut(LogicalKeyboardKey.keyS): const _SaveProjectIntent(),
+          primaryShortcut(LogicalKeyboardKey.keyS, shift: true):
+              const _SaveAsProjectIntent(),
+          primaryShortcut(LogicalKeyboardKey.keyQ): const ExitIntent(),
           const SingleActivator(LogicalKeyboardKey.f5): const _RefreshIntent(),
-          const SingleActivator(LogicalKeyboardKey.digit1, control: true):
+          primaryShortcut(LogicalKeyboardKey.digit1):
               const _ShowControlsIntent(),
-          const SingleActivator(LogicalKeyboardKey.digit2, control: true):
+          primaryShortcut(LogicalKeyboardKey.digit2):
               const _ShowMonitoringIntent(),
-          if (Platform.isMacOS) ...<ShortcutActivator, Intent>{
-            const SingleActivator(LogicalKeyboardKey.keyN, meta: true):
-                const _NewProjectIntent(),
-            const SingleActivator(LogicalKeyboardKey.keyO, meta: true):
-                const _OpenProjectIntent(),
-            const SingleActivator(LogicalKeyboardKey.keyS, meta: true):
-                const _SaveProjectIntent(),
-            const SingleActivator(
-              LogicalKeyboardKey.keyS,
-              meta: true,
-              shift: true,
-            ): const _SaveAsProjectIntent(),
-            const SingleActivator(LogicalKeyboardKey.keyQ, meta: true):
-                const _ExitIntent(),
-            const SingleActivator(LogicalKeyboardKey.digit1, meta: true):
-                const _ShowControlsIntent(),
-            const SingleActivator(LogicalKeyboardKey.digit2, meta: true):
-                const _ShowMonitoringIntent(),
-          },
+          primaryShortcut(LogicalKeyboardKey.keyL):
+              const _ToggleAlignmentIntent(),
         },
         child: Actions(
           actions: {
             _NewProjectIntent: CallbackAction<_NewProjectIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                projectNotifier.newProject();
+                await TopMenuBar.newProject(context, ref);
                 return null;
               },
             ),
             _OpenProjectIntent: CallbackAction<_OpenProjectIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                await projectNotifier.pickAndOpenProject();
+                await TopMenuBar.openProject(context, ref);
                 return null;
               },
             ),
@@ -309,13 +494,9 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
                 return null;
               },
             ),
-            _ExitIntent: CallbackAction<_ExitIntent>(
+            ExitIntent: CallbackAction<ExitIntent>(
               onInvoke: (_) async {
-                if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                  return null;
-                }
-                await _markTerminationApproved();
-                await windowManager.destroy();
+                await _closeApp();
                 return null;
               },
             ),
@@ -337,13 +518,26 @@ class _MainWorkspaceScreenState extends ConsumerState<MainWorkspaceScreen>
                 return null;
               },
             ),
+            _ToggleAlignmentIntent: CallbackAction<_ToggleAlignmentIntent>(
+              onInvoke: (_) {
+                toggleAlignmentMode(ref);
+                return null;
+              },
+            ),
           },
           child: Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.surface,
+            backgroundColor: AppTheme.windowBackground(
+              Theme.of(context).colorScheme,
+            ),
             body: Column(
               children: [
-                if (!Platform.isMacOS) const TopMenuBar(),
-                const MainToolbar(),
+                // Isolated as defense-in-depth: editHistoryStatusProvider and
+                // MainToolbar's own .select() watches already stop most
+                // spurious rebuilds, but a boundary here also caps repaint
+                // cost for whatever legitimately does rebuild this strip.
+                if (defaultTargetPlatform != TargetPlatform.macOS)
+                  const RepaintBoundary(child: TopMenuBar()),
+                const RepaintBoundary(child: MainToolbar()),
                 const Expanded(child: _WorkspaceBody()),
               ],
             ),

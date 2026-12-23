@@ -41,13 +41,13 @@ final class EventLogNotifierProvider
   }
 }
 
-String _$eventLogNotifierHash() => r'35a206722d14fa20e6303997d2fb21895cc30cff';
+String _$eventLogNotifierHash() => r'00952aa816b2500a3ceb34d9e2ccc518e9078d97';
 
 abstract class _$EventLogNotifier extends $Notifier<List<LogEvent>> {
   List<LogEvent> build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<List<LogEvent>, List<LogEvent>>;
     final element =
         ref.element
@@ -57,6 +57,6 @@ abstract class _$EventLogNotifier extends $Notifier<List<LogEvent>> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

@@ -1,46 +1,70 @@
 import 'dart:math';
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../domain/alert_rule.dart';
+import '../../domain/arrange_rules.dart';
+import '../../domain/card_arrange.dart';
+import '../../domain/card_layout.dart';
+import '../../domain/command_log.dart';
+import '../../domain/dispatch_result.dart';
+import '../../domain/event_log_rows.dart';
+import '../../domain/free_grid_curves.dart';
+import '../../domain/lens_commands.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/log_event.dart';
+import '../../domain/telemetry_parsing.dart';
+import '../../domain/test_patterns.dart';
+import '../../domain/warp_codec.dart';
 import '../../../../core/services/panasonic_protocol_service.dart';
+import '../../../../core/services/projector_web_status_service.dart';
+import 'app_settings_provider.dart';
 import 'event_log_provider.dart';
 import 'selection_provider.dart';
 import 'poll_status_provider.dart';
+import 'protocol_service_provider.dart';
+import 'scheduled_tasks_provider.dart';
 
 part 'workspace_provider.g.dart';
 
-@riverpod
+@Riverpod(keepAlive: true)
 class WorkspaceNotifier extends _$WorkspaceNotifier {
-  final _protocolService = PanasonicProtocolService();
+  late PanasonicProtocolService _protocolService;
+  final _webStatusService = ProjectorWebStatusService();
   Timer? _pollingTimer;
-  int _pollingIntervalSeconds = 60;
+  int _pollingIntervalSeconds = AppSettings.defaultPollingIntervalSeconds;
   int _pollingGeneration = 0;
   bool _isPollingDisposed = false;
 
   static const int _maxHistorySize = 50;
   final List<_WorkspaceSnapshot> _undoStack = [];
   final List<_WorkspaceSnapshot> _redoStack = [];
-  bool _isDragging = false;
-  final List<Timer> _optimisticTimers = [];
 
   List<ProjectorGroup> _groups = [];
+  // The notifier's read API is used by the OSC, Web and schedule code; moving
+  // it into state is a larger refactor.
+  // ignore: riverpod_lint/avoid_public_notifier_properties
   List<ProjectorGroup> get groups => List.unmodifiable(_groups);
 
   @override
   List<ProjectorNode> build() {
-    // Start polling when provider initializes
-    _startPolling();
+    _protocolService = ref.read(protocolServiceProvider);
+
+    // Start polling when provider initializes, honouring the persisted interval
+    // (build() otherwise defaulted to 60s until the user re-saved Preferences).
+    _startPolling(
+      seconds: ref.read(appSettingsProvider).pollingIntervalSeconds,
+    );
 
     // Make sure to clean up the timer when the provider is destroyed
     ref.onDispose(() {
       _isPollingDisposed = true;
+      _commandsSent.close();
       _pollingTimer?.cancel();
-      for (final t in _optimisticTimers) {
+      for (final t in _powerTransitionTimers.values) {
         t.cancel();
       }
     });
@@ -50,7 +74,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   // ── Undo / Redo ──────────────────────────────────────────────────────────
 
+  // ignore: riverpod_lint/avoid_public_notifier_properties
   bool get canUndo => _undoStack.isNotEmpty;
+  // ignore: riverpod_lint/avoid_public_notifier_properties
   bool get canRedo => _redoStack.isNotEmpty;
 
   /// Strips transient fields so snapshots only capture user-editable state.
@@ -59,17 +85,20 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         .map(
           (n) => n.copyWith(
             connectionStatus: ConnectionStatus.offline,
+            polled: false,
             powerStatus: PowerStatus.standby,
             shutterStatus: ShutterStatus.closed,
             serialNumber: '-',
             runtime: '-',
+            lightRuntime: '-',
             intakeTemp: '-',
             exhaustTemp: '-',
             acVoltage: '-',
             errors: '-',
             input: '-',
             signal: '-',
-            activeLamps: -1,
+            testPattern: null,
+            lastSeen: null,
           ),
         )
         .toList();
@@ -99,17 +128,25 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         return saved.copyWith(
           name: live.name,
           connectionStatus: live.connectionStatus,
+          polled: live.polled,
           powerStatus: live.powerStatus,
           shutterStatus: live.shutterStatus,
           serialNumber: live.serialNumber,
           runtime: live.runtime,
+          lightRuntime: live.lightRuntime,
           intakeTemp: live.intakeTemp,
           exhaustTemp: live.exhaustTemp,
           acVoltage: live.acVoltage,
           errors: live.errors,
           input: live.input,
           signal: live.signal,
-          activeLamps: live.activeLamps,
+          testPattern: live.testPattern,
+          lastSeen: live.lastSeen,
+          // A safety lock: a run of Ctrl+Z must never quietly lift it.
+          lensLocked: live.lensLocked,
+          // What the projector holds: an undo of a layout edit must not
+          // bring back handles an older Store wrote.
+          freeGridCurves: live.freeGridCurves,
         );
       }
       return saved;
@@ -117,8 +154,14 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   }
 
   void _restoreSnapshot(_WorkspaceSnapshot snapshot) {
-    state = _mergeWithTelemetry(snapshot.nodes);
+    // Groups first: whoever listens to the list compares them too.
     _groups = List.of(snapshot.groups);
+    state = _mergeWithTelemetry(snapshot.nodes);
+    // Tasks aren't in the snapshot: a redo of a group delete must detach
+    // the tasks aimed at that group again, an undo of it re-aim them.
+    ref.read(scheduledTasksProvider.notifier).syncGroups({
+      for (final g in _groups) g.id,
+    });
     ref.read(selectionProvider.notifier).clear();
     _notifyStateChanged();
   }
@@ -133,19 +176,6 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     if (!canRedo) return;
     _undoStack.add(_createSnapshot());
     _restoreSnapshot(_redoStack.removeLast());
-  }
-
-  /// Call before starting a node drag to capture pre-move state.
-  void saveBeforeMove() {
-    if (!_isDragging) {
-      _isDragging = true;
-      _saveSnapshot();
-    }
-  }
-
-  /// Call when drag ends to allow the next drag to save a new snapshot.
-  void endMove() {
-    _isDragging = false;
   }
 
   // ── Groups ─────────────────────────────────────────────────────────────
@@ -174,6 +204,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     state = state
         .map((n) => n.groupId == groupId ? n.copyWith(groupId: null) : n)
         .toList();
+    // Undoing the delete re-aims these tasks (see _restoreSnapshot).
+    ref.read(scheduledTasksProvider.notifier).detachGroup(groupId);
   }
 
   void assignNodesToGroup(List<String> nodeIds, String? groupId) {
@@ -184,23 +216,85 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         .toList();
   }
 
+  // ignore: riverpod_lint/avoid_public_notifier_properties
   /// Invoked whenever projector connection/status state changes (used by OSC to push status).
   void Function()? onStateChanged;
 
   void _notifyStateChanged() => onStateChanged?.call();
 
+  /// Writes a poll result for node [id] only if it changed the node. Most
+  /// poll cycles read back exactly what's already shown, and a new list
+  /// always notifies (List == is identity), rebuilding the whole canvas per
+  /// node — at 150 projectors that stalled card drags on every cycle.
+  void _applyPollResult(
+    String id,
+    ProjectorNode Function(ProjectorNode n) update,
+  ) {
+    final index = state.indexWhere((n) => n.id == id);
+    if (index == -1) return;
+    final current = state[index];
+    final updated = update(current);
+    if (updated == current) return;
+    state = [...state]..[index] = updated;
+    _notifyStateChanged();
+  }
+
   void _logEvent(LogEvent event) {
     ref.read(eventLogProvider.notifier).log(event);
   }
 
-  void _startPolling({int seconds = 60}) {
-    _pollingIntervalSeconds = seconds;
+  /// A Connection line of [node]: with its id, project group and kind, so
+  /// the same change on many projectors at once folds into one row.
+  void _logConnection(
+    ProjectorNode node,
+    LogGroupKind kind,
+    LogSeverity severity,
+  ) => _logEvent(
+    LogEvent(
+      severity: severity,
+      type: LogEventType.connectivity,
+      message: kind.title,
+      projectorIp: node.ipAddress,
+      projectorName: node.name,
+      nodeId: node.id,
+      groupKind: kind,
+      projectorGroup: projectorGroupName(node, _groups),
+    ),
+  );
+
+  /// One line per drop: the Offline alert doesn't log its own, so
+  /// this one takes its critical red while the rule is on. A projector
+  /// already offline at its first poll (a just-opened project) logs it too,
+  /// since that's when the alert would have.
+  void _logWentOffline(ProjectorNode node) {
+    final alerted = ref
+        .read(appSettingsProvider)
+        .alerts
+        .isEnabled(AlertRule.offline);
+    _logConnection(
+      node,
+      LogGroupKind.offline,
+      alerted ? LogSeverity.error : LogSeverity.warning,
+    );
+  }
+
+  void _startPolling({
+    int seconds = AppSettings.defaultPollingIntervalSeconds,
+  }) {
+    // Last line of defence against a runaway timer, even if a caller somehow
+    // bypasses the clamp in AppSettingsNotifier.setPollingInterval.
+    _pollingIntervalSeconds = seconds.clamp(
+      AppSettings.minPollingIntervalSeconds,
+      AppSettings.maxPollingIntervalSeconds,
+    );
     _pollingGeneration++; // invalidates any in-flight poll's reschedule
     _pollingTimer?.cancel();
     _pollingTimer = null;
     _scheduleNextPoll(_pollingGeneration);
   }
 
+  // Same cadence minimized or unfocused: alerts, notifications and OSC status
+  // matter most while the operator works in another window.
   void _scheduleNextPoll(int generation) {
     _pollingTimer = Timer(Duration(seconds: _pollingIntervalSeconds), () async {
       await _pollAllProjectors();
@@ -214,9 +308,189 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     });
   }
 
-  Future<void> refreshAll() => _pollAllProjectors();
+  final Set<String> _refreshingNodes = {};
+  final Map<String, DateTime> _lastNodeRefresh = {};
+
+  // When each projector last answered a poll. Kept here, not on the node:
+  // stamped on every answer, it would change the node every cycle and defeat
+  // _applyPollResult's no-change skip. Copied into `lastSeen` only when the
+  // projector goes offline.
+  final Map<String, DateTime> _lastAnswer = {};
+
+  /// Reserves [id] so the regular poll cycle (and refreshNode) skip it,
+  /// for short-lived external NTCONTROL traffic against a specific
+  /// projector — e.g. Remote Preview's pre-show probes — that would
+  /// otherwise be free to race a poll cycle hitting the same node between
+  /// checking [poll_status_provider.dart]'s `isPolling` and actually sending.
+  /// Checking `isPolling` alone leaves a real gap: it says whether a cycle
+  /// is running right now, not whether one is about to claim this specific
+  /// node next. Returns false (nothing reserved) if [id] is already claimed.
+  bool claimNodeForExternalPoll(String id) {
+    if (_refreshingNodes.contains(id)) return false;
+    _refreshingNodes.add(id);
+    return true;
+  }
+
+  /// Releases a claim taken with [claimNodeForExternalPoll].
+  void releaseNodeFromExternalPoll(String id) => _refreshingNodes.remove(id);
+
+  // Nodes a _dispatchToNodes command is in flight to.
+  final Set<String> _dispatching = {};
+
+  /// True while [id] has NTCONTROL traffic of the app's own in flight: its
+  /// regular poll, [refreshNode], a claim, power-transition tracking or a
+  /// command. The signal watch skips it then, so a projector never sees more
+  /// connections from the app at once than the poll's own concurrency.
+  bool isNodeBusy(String id) =>
+      _refreshingNodes.contains(id) ||
+      _dispatching.contains(id) ||
+      _powerTransitionTimers.containsKey(id);
+
+  final _commandsSent =
+      StreamController<({String nodeId, String cmd})>.broadcast();
+
+  // ignore: riverpod_lint/avoid_public_notifier_properties
+  /// Every command the app got through to a projector, from any source
+  /// (controls, OSC, schedule, Web, Alignment mode).
+  Stream<({String nodeId, String cmd})> get commandsSent =>
+      _commandsSent.stream;
+
+  /// Writes a signal the signal watch just read (`QVX:NSGS1`, as shown) into
+  /// [id]'s telemetry. Only a change touches state.
+  void applyPolledSignal(String id, String signal) {
+    if (!state.any((n) => n.id == id && n.signal != signal)) return;
+    state = [
+      for (final n in state)
+        if (n.id == id) n.copyWith(signal: signal) else n,
+    ];
+    _notifyStateChanged();
+  }
+
+  /// Like [applyPolledSignal], for the input (`QIN`, as shown).
+  void applyPolledInput(String id, String input) {
+    if (!state.any((n) => n.id == id && n.input != input)) return;
+    state = [
+      for (final n in state)
+        if (n.id == id) n.copyWith(input: input) else n,
+    ];
+    _notifyStateChanged();
+  }
+
+  /// Re-poll a single projector now, off the normal cycle — used when the
+  /// Remote Preview dialog starts receiving frames (proof the input is live)
+  /// so its input/signal/shutter reflect reality without waiting for the next
+  /// full poll. No-ops if a full cycle is already running (it will cover this
+  /// node), if the same node is already refreshing, or within a short cooldown.
+  ///
+  /// [webSignal], when given, is used for the input/signal fields instead of
+  /// NTCONTROL's own reading — see [applyWebSignal]; a caller that already
+  /// has a just-fetched value (the preview dialog does) should pass it so
+  /// this poll can't regress it with NTCONTROL's laggier one.
+  Future<void> refreshNode(String id, {WebSignalStatus? webSignal}) async {
+    if (_isPollingDisposed || _refreshingNodes.contains(id)) return;
+    final last = _lastNodeRefresh[id];
+    if (last != null &&
+        DateTime.now().difference(last) < const Duration(seconds: 8)) {
+      return;
+    }
+    if (ref.read(pollStatusProvider).isPolling) return;
+    final idx = state.indexWhere((n) => n.id == id);
+    if (idx == -1) return;
+    _refreshingNodes.add(id);
+    _lastNodeRefresh[id] = DateTime.now();
+    try {
+      await _pollSingleProjector(
+        state[idx],
+        2,
+        webSignalFallback: true,
+        webSignalOverride: webSignal,
+      );
+    } catch (_) {
+      // best-effort; the regular poll will retry
+    } finally {
+      _refreshingNodes.remove(id);
+    }
+  }
+
+  // How long a plain (no-override) NTCONTROL poll defers to the most recent
+  // applyWebSignal write for a node's input/signal, instead of overwriting it
+  // with its own reading. Without this, the regular poll cycle has no way to
+  // know applyWebSignal's value is the fresher one and will blindly stomp it
+  // with NTCONTROL's — which was measured lagging the web status by a
+  // noticeable margin even while fully on (see applyWebSignal's doc comment)
+  // — the instant the next cycle runs, regressing the exact staleness this
+  // was built to fix. Long enough to cover that lag, short enough that a
+  // genuine subsequent NTCONTROL-side change (a real signal drop) isn't
+  // masked for long.
+  static const _webSignalGrace = Duration(seconds: 15);
+  final Map<String, DateTime> _lastWebSignalWrite = {};
+  // What input/signal NTCONTROL was showing right before the write above —
+  // lets a plain poll tell "NTCONTROL hasn't caught up to my write yet"
+  // (still reads as this baseline; keep deferring) apart from "something
+  // changed the projector's input by other means during the grace window"
+  // (reads as anything else; trust it immediately instead of masking it).
+  final Map<String, ({String signal, String input})> _lastWebSignalBaseline =
+      {};
+
+  /// Patches [id]'s input/signal straight from an already-fetched web status
+  /// — no NTCONTROL round trip, no cooldown. Remote Preview's signal tag is
+  /// driven by the projector's web UI and updates the instant a `SIGNAL`
+  /// WebSocket event fires; NTCONTROL's own `QVX:NSGS1` register was found to
+  /// lag that by a noticeable margin even while fully powered on, so routing
+  /// this through [refreshNode]'s NTCONTROL poll left Monitoring showing the
+  /// old value until the next regular cycle caught up. This applies the
+  /// already-trusted value immediately instead. Also marks [id] so the next
+  /// plain poll cycle (see [_webSignalGrace]) doesn't immediately overwrite
+  /// it with NTCONTROL's laggier reading.
+  void applyWebSignal(String id, WebSignalStatus webSignal) {
+    final idx = state.indexWhere((n) => n.id == id);
+    if (idx == -1) return;
+    final node = state[idx];
+    final input = _formatWebInput(webSignal, node.input);
+    final signal = _formatWebSignal(webSignal);
+    _lastWebSignalWrite[id] = DateTime.now();
+    _lastWebSignalBaseline[id] = (signal: node.signal, input: node.input);
+    if (node.input == input && node.signal == signal) return;
+    state = [
+      for (final n in state)
+        if (n.id == id) n.copyWith(input: input, signal: signal) else n,
+    ];
+    _notifyStateChanged();
+  }
+
+  Future<void> refreshAll() async {
+    final polled = await _pollAllProjectors();
+    // A manual refresh (F5 / menu) resets the automatic-poll countdown so the
+    // next scheduled poll is a full interval away, rather than firing on the
+    // timer that was already armed before the manual poll. Skip this when a
+    // poll was already in flight (we polled nothing): stomping the generation
+    // and armed timer there would push the in-flight cycle's fresh results a
+    // full interval out instead of letting it reschedule itself on completion.
+    if (polled && !_isPollingDisposed) {
+      _startPolling(seconds: _pollingIntervalSeconds);
+    }
+  }
+
+  int _projectGeneration = 0;
+
+  /// Goes up each time the node list is replaced, as opening or starting a
+  /// project does, so work that waited can tell its project is gone.
+  int projectGeneration() => _projectGeneration;
+
+  /// Whether what was asked for while [project] was open is answered too late:
+  /// a projector with the same id may be in the list now, but it is one of
+  /// another project (a copy made with Save As keeps the ids).
+  bool _isOver(int project) => !ref.mounted || project != _projectGeneration;
 
   void setNodes(List<ProjectorNode> nodes) {
+    _projectGeneration++;
+    for (final t in _powerTransitionTimers.values) {
+      t.cancel();
+    }
+    _powerTransitionTimers.clear();
+    // An undo would put the projectors of the project before into this one.
+    _undoStack.clear();
+    _redoStack.clear();
     state = List<ProjectorNode>.from(nodes);
     ref.read(selectionProvider.notifier).clear();
   }
@@ -225,24 +499,41 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _startPolling(seconds: seconds);
   }
 
+  /// Caps how many of a single node's telemetry queries run concurrently
+  /// (see [PanasonicProtocolService.pollProjectorTelemetry]). A flagship
+  /// PT-RQ25KE sustains 2-3 concurrent NTCONTROL cycles indefinitely but at 5
+  /// its throughput halves and p95 latency jumps ~10x; weaker models fare
+  /// worse (see tool/projector_stress_test.dart), so 3 is the ceiling. Total
+  /// in-flight sockets for one poll cycle stay bounded by roughly
+  /// `min(totalNodes, _networkBatchSize) * concurrency`; larger projects drop
+  /// to 2 so that product doesn't grow unbounded.
+  static int _telemetryConcurrencyFor(int totalNodes) {
+    if (totalNodes <= 40) return 3;
+    return 2;
+  }
+
   /// Polls every node in batches of [_networkBatchSize] concurrently, rather
   /// than awaiting each node's full telemetry chain in sequence. A single
-  /// node's own poll (probe + up to 10 telemetry commands) still happens as
+  /// node's own poll (probe + up to 12 telemetry commands) still happens as
   /// one connect-per-command sequence internally — batching only overlaps
   /// *different* nodes' polls with each other, which is what keeps a full
   /// cycle from taking N-times-longer as the projector count grows.
-  Future<void> _pollAllProjectors() async {
+  /// Returns `true` if this call actually ran a poll cycle, `false` if it
+  /// bailed because one was already in flight.
+  Future<bool> _pollAllProjectors() async {
     // Guards against F5/Refresh overlapping the auto-poll timer (or a
     // second auto-poll firing before a slow one finishes) — without this,
     // two full poll cycles could run concurrently over every node.
-    if (ref.read(pollStatusProvider).isPolling) return;
+    if (ref.read(pollStatusProvider).isPolling) return false;
 
+    final project = _projectGeneration;
     ref.read(pollStatusProvider.notifier).started();
     try {
       // We must poll ALL nodes, not just connected ones, so offline nodes can reconnect.
       // Also, we must not take a static copy of state into a loop, because state might change
       // while we are awaiting. We should iterate over the current IDs.
       final currentIds = state.map((n) => n.id).toList();
+      final telemetryConcurrency = _telemetryConcurrencyFor(currentIds.length);
 
       for (
         var start = 0;
@@ -253,84 +544,144 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           start,
           (start + _networkBatchSize).clamp(0, currentIds.length),
         );
+        // Container disposed or project replaced while the last batch was
+        // out: the loop below reads state and would poll on for nobody.
+        if (_isOver(project)) break;
         await Future.wait(
           batchIds.map((id) async {
+            // refreshNode() only checks isPolling once, at entry — it can
+            // still be mid-flight for this node when the regular timer fires
+            // a new cycle (isPolling was false when refreshNode started).
+            // Skip it here rather than open a second concurrent NTCONTROL
+            // sequence to the same projector; refreshNode's own write covers
+            // this cycle for that node.
+            if (_refreshingNodes.contains(id)) return;
             // Find the latest version of the node just before polling
             final nodeIndex = state.indexWhere((n) => n.id == id);
             if (nodeIndex == -1) return; // Node was deleted
 
             final node = state[nodeIndex];
 
-            // Offline nodes get a cheap TCP check first (1.5s) before full probe.
-            // All other states (connected, unprotected, unauthorized) go straight to
-            // _pollSingleProjector so no intermediate state is written before auth is confirmed.
-            if (node.connectionStatus == ConnectionStatus.offline) {
-              await _checkAndSetNodeStatus(node.id, node.ipAddress, node.port);
-            } else {
-              await _pollSingleProjector(node);
+            // Claimed for the duration of this node's own poll — otherwise
+            // claimNodeForExternalPoll (Remote Preview's pre-show probes)
+            // has no way to see this cycle is mid-flight on this node and
+            // would claim it anyway, reopening the exact NTCONTROL
+            // contention that mechanism exists to prevent.
+            _refreshingNodes.add(id);
+            try {
+              // Offline nodes get a cheap TCP check first (1.5s) before full
+              // probe. All other states (connected, unprotected,
+              // unauthorized) go straight to _pollSingleProjector so no
+              // intermediate state is written before auth is confirmed.
+              if (node.connectionStatus == ConnectionStatus.offline) {
+                await _checkAndSetNodeStatus(
+                  node.id,
+                  node.ipAddress,
+                  node.port,
+                );
+              } else {
+                await _pollSingleProjector(node, telemetryConcurrency);
+              }
+            } finally {
+              _refreshingNodes.remove(id);
             }
           }),
         );
       }
     } finally {
-      ref.read(pollStatusProvider.notifier).completed();
+      if (ref.mounted) ref.read(pollStatusProvider.notifier).completed();
     }
+    if (!ref.mounted) return false;
+    // The project opened meanwhile found this poll running and did not start
+    // its own.
+    if (_isOver(project)) return _pollAllProjectors();
+    return true;
   }
 
-  Future<void> _pollSingleProjector(ProjectorNode node) async {
-    final oldStatus = node.connectionStatus;
-    final oldErrors = node.errors;
+  static String _formatWebInput(WebSignalStatus webSignal, String fallback) =>
+      webSignal.input.isNotEmpty ? mapWebInputLabel(webSignal.input) : fallback;
 
-    final probe = await _protocolService.probeProjector(
+  // Resolution/frame-rate only, no frequency — matches NTCONTROL's own
+  // format so Monitoring shows one consistent style regardless of source.
+  // The frequency detail stays in the preview dialog's tag (_signalTag).
+  static String _formatWebSignal(WebSignalStatus webSignal) =>
+      webSignal.hasSignal ? webSignal.signalName : 'NO SIGNAL';
+
+  Future<void> _pollSingleProjector(
+    ProjectorNode node,
+    int telemetryConcurrency, {
+    // Only set from refreshNode (Remote Preview signal tag): NTCONTROL's
+    // QIN/QVX:NSGS1 return ER401 while the projector is in Standby, even mid
+    // pre-show with a real picture streaming. The web UI's own status page
+    // reflects the real signal in every power state (verified), but costs an
+    // extra HTTP digest round-trip — deliberately not turned on for every
+    // standby node on every regular poll cycle, only for the one node a
+    // preview dialog just started receiving frames from. Ignored when
+    // [webSignalOverride] is already given.
+    bool webSignalFallback = false,
+    // A value the caller already fetched (Remote Preview's signal tag) — used
+    // as-is instead of NTCONTROL's own reading and instead of triggering the
+    // Standby fallback fetch above. See [applyWebSignal]'s doc comment for why.
+    WebSignalStatus? webSignalOverride,
+    // Overrides the node's own status as the one the poll transitions from,
+    // for the log (see _checkAndSetNodeStatus).
+    ConnectionStatus? previousStatus,
+  }) async {
+    final project = _projectGeneration;
+    final oldStatus = previousStatus ?? node.connectionStatus;
+
+    // The serial never changes, so it's asked for only when the projector
+    // behind the address may be a different one: first poll (added, project
+    // opened, Edit Projector resets `polled`), back from Offline or a rejected
+    // login, or the last QSN didn't get through.
+    final withSerial =
+        !node.polled ||
+        oldStatus == ConnectionStatus.offline ||
+        oldStatus == ConnectionStatus.unauthorized ||
+        node.serialNumber == '-';
+
+    // pollProjectorTelemetry folds in what used to be a separate
+    // probeProjector() call — both started with the same QID query, so this
+    // avoids sending QID to the same projector twice per poll cycle.
+    final (probe, telemetry) = await _protocolService.pollProjectorTelemetry(
       node.ipAddress,
       node.port,
       node.login,
       node.password,
+      concurrency: telemetryConcurrency,
+      withSerial: withSerial,
     );
+    if (_isOver(project)) return;
 
     if (probe == ProbeResult.unauthorized) {
+      // It answered, just not to this login.
+      _lastAnswer[node.id] = DateTime.now();
       if (oldStatus != ConnectionStatus.unauthorized) {
-        _logEvent(
-          LogEvent(
-            severity: LogSeverity.error,
-            type: LogEventType.connectivity,
-            message: 'Authentication failed',
-            projectorIp: node.ipAddress,
-            projectorName: node.name,
-          ),
-        );
+        _logConnection(node, LogGroupKind.auth, LogSeverity.error);
       }
-      state = state
-          .map(
-            (n) => n.id == node.id
-                ? n.copyWith(connectionStatus: ConnectionStatus.unauthorized)
-                : n,
-          )
-          .toList();
-      _notifyStateChanged();
+      _applyPollResult(
+        node.id,
+        (n) => n.copyWith(
+          connectionStatus: ConnectionStatus.unauthorized,
+          polled: true,
+          lastSeen: null,
+        ),
+      );
       return;
     }
 
     if (probe == ProbeResult.offline) {
-      if (oldStatus != ConnectionStatus.offline) {
-        _logEvent(
-          LogEvent(
-            severity: LogSeverity.warning,
-            type: LogEventType.connectivity,
-            message: 'Went offline',
-            projectorIp: node.ipAddress,
-            projectorName: node.name,
-          ),
-        );
+      if (oldStatus != ConnectionStatus.offline || !node.polled) {
+        _logWentOffline(node);
       }
-      state = state
-          .map(
-            (n) => n.id == node.id
-                ? n.copyWith(connectionStatus: ConnectionStatus.offline)
-                : n,
-          )
-          .toList();
-      _notifyStateChanged();
+      _applyPollResult(
+        node.id,
+        (n) => n.copyWith(
+          connectionStatus: ConnectionStatus.offline,
+          polled: true,
+          lastSeen: _lastAnswer[node.id],
+        ),
+      );
       return;
     }
 
@@ -338,184 +689,151 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         ? ConnectionStatus.unprotected
         : ConnectionStatus.connected;
 
-    final telemetry = await _protocolService.pollProjectorTelemetry(
-      node.ipAddress,
-      node.port,
-      node.login,
-      node.password,
-    );
-
     if (telemetry != null) {
+      _lastAnswer[node.id] = DateTime.now();
       if (oldStatus == ConnectionStatus.offline ||
           oldStatus == ConnectionStatus.unauthorized) {
-        _logEvent(
-          LogEvent(
-            severity: LogSeverity.success,
-            type: LogEventType.connectivity,
-            message: 'Came online',
-            projectorIp: node.ipAddress,
-            projectorName: node.name,
-          ),
-        );
+        _logConnection(node, LogGroupKind.online, LogSeverity.success);
       }
 
-      state = state.map((n) {
-        if (n.id == node.id) {
-          // Parse Input
-          String input = telemetry['input'] ?? n.input;
-          if (input == 'HD1') {
-            input = 'HDMI 1';
-          } else if (input == 'HD2') {
-            input = 'HDMI 2';
-          } else if (input == 'SD1') {
-            input = 'SDI 1';
-          } else if (input == 'SD2') {
-            input = 'SDI 2';
-          } else if (input == 'DL1') {
-            input = 'DIGITAL LINK';
-          } else if (input == 'DVI') {
-            input = 'DVI-D';
-          } else if (input == 'DP1') {
-            input = 'DISPLAY PORT';
-          }
-
-          // Parse Signal
-          String signal = (telemetry['signal'] as String)
-              .replaceAll('NSGS1=', '')
-              .trim();
-          if (signal == 'ER401' || signal == 'NO SIGNAL' || signal.isEmpty) {
-            signal = 'NO SIGNAL';
-          }
-
-          // Parse Runtime
-          String runtimeRaw = (telemetry['runtime'] as String)
-              .replaceAll('RTMS1=', '')
-              .trim();
-          String runtime = runtimeRaw.isEmpty || runtimeRaw == 'ER401'
-              ? '-'
-              : '${runtimeRaw}H';
-
-          // Parse Temps
-          String intake = telemetry['intakeTemp'] ?? n.intakeTemp;
-          if (intake.contains('/')) {
-            intake = '${intake.split('/')[0].substring(2)}°C';
-          } else if (intake == 'ER401') {
-            intake = '-';
-          }
-
-          String exhaust = telemetry['exhaustTemp'] ?? n.exhaustTemp;
-          if (exhaust.contains('/')) {
-            exhaust = '${exhaust.split('/')[0].substring(2)}°C';
-          } else if (exhaust == 'ER401') {
-            exhaust = '-';
-          }
-
-          // Parse Voltage
-          String voltageRaw = (telemetry['acVoltage'] as String)
-              .replaceAll('VMOI2=', '')
-              .trim();
-          String voltage = '-';
-          if (voltageRaw != 'ER401' && voltageRaw.length > 3) {
-            voltage = '${voltageRaw.substring(3)}V';
-          } else if (voltageRaw.length == 3) {
-            voltage = '${voltageRaw}V';
-          }
-
-          // Parse Errors
-          String errorsRaw = (telemetry['errors'] as String)
-              .replaceAll('ERRS2=', '')
-              .trim();
-          // NTCONTROL does not expose a portable hardware-error query here.
-          // Preserve that fact instead of converting ER401 into "NO ERRORS".
-          final String errors = errorsRaw.isEmpty ? 'N/A' : errorsRaw;
-
-          return n.copyWith(
-            name: telemetry['modelName'] ?? n.name,
-            serialNumber: telemetry['serialNumber'] ?? n.serialNumber,
-            powerStatus: telemetry['power'] == '001'
-                ? PowerStatus.on
-                : PowerStatus.standby,
-            shutterStatus: telemetry['shutter'] == '1'
-                ? ShutterStatus.closed
-                : ShutterStatus.open,
-            input: input,
-            signal: signal,
-            activeLamps: (telemetry['activeLamps'] as int?) ?? n.activeLamps,
-            runtime: runtime,
-            intakeTemp: intake,
-            exhaustTemp: exhaust,
-            acVoltage: voltage,
-            errors: errors,
-            connectionStatus: targetStatus,
-          );
-        }
-        return n;
-      }).toList();
-      _notifyStateChanged();
-
-      // Log new hardware errors detected during this poll
-      final updatedNode = state.firstWhere(
-        (n) => n.id == node.id,
-        orElse: () => node,
-      );
-      if (!updatedNode.errors.startsWith('N/A') &&
-          !updatedNode.errors.startsWith('UNAVAILABLE') &&
-          updatedNode.errors != 'NO ERRORS' &&
-          updatedNode.errors != '-' &&
-          updatedNode.errors != oldErrors) {
-        _logEvent(
-          LogEvent(
-            severity: LogSeverity.error,
-            type: LogEventType.hardware,
-            message: 'Hardware error: ${updatedNode.errors}',
-            projectorIp: node.ipAddress,
-            projectorName: node.name,
-          ),
+      // NTCONTROL's own signal read is unusable while in Standby — go to the
+      // web UI's status page instead, but only when actually asked to (see
+      // the param doc) and only once it's clear NTCONTROL came back empty.
+      // A null here means the QVX:NSGS1 query itself failed at the transport
+      // level (see pollProjectorTelemetry's valueOrNull) rather than the
+      // projector actually answering — treated the same as "unusable" so the
+      // Standby web-status fallback still kicks in; the signal field itself
+      // falls back to what's already displayed, not a guess (below).
+      final rawSignal = stripSignalKey(telemetry['signal'] as String?);
+      final ntSignalUnusable = isUnusableSignalValue(rawSignal);
+      // Likewise, a failed QVX:POWI1 query can't tell us the power state —
+      // assume whatever was last known rather than defaulting to Standby.
+      final powerRaw = telemetry['power'] as String?;
+      final powerStatus = parsePowerStatus(powerRaw) ?? node.powerStatus;
+      // No live signal in Standby *or* Cooling (no picture in either), so
+      // the web-status fallback below covers both, not just Standby.
+      final isStandbyLike =
+          powerStatus == PowerStatus.standby ||
+          powerStatus == PowerStatus.cooling;
+      final shutterRaw = telemetry['shutter'] as String?;
+      final shutterClosed = shutterRaw == null
+          ? node.shutterStatus == ShutterStatus.closed
+          : shutterRaw == '1';
+      // A plain poll with no override of its own defers to a very recent
+      // applyWebSignal write instead of overwriting it — see _webSignalGrace.
+      // Only while NTCONTROL still reads exactly what it read *before* that
+      // write, though: once it reads anything else, it has either caught up
+      // to the applied value (fine to adopt) or observed a real independent
+      // change (must adopt) — either way there's nothing left to protect.
+      final lastWebWrite = _lastWebSignalWrite[node.id];
+      final webSignalBaseline = _lastWebSignalBaseline[node.id];
+      final withinWebSignalGrace =
+          webSignalOverride == null &&
+          lastWebWrite != null &&
+          DateTime.now().difference(lastWebWrite) < _webSignalGrace &&
+          webSignalBaseline != null;
+      WebSignalStatus? webSignal = webSignalOverride;
+      if (webSignal == null &&
+          webSignalFallback &&
+          isStandbyLike &&
+          ntSignalUnusable) {
+        webSignal = await _webStatusService.fetchSignalStatus(
+          node.ipAddress,
+          node.login,
+          node.password,
         );
+        if (_isOver(project)) return;
       }
+
+      _applyPollResult(node.id, (n) {
+        // Parse Input / Signal — prefer the web status (real in every power
+        // state) over NTCONTROL's reading whenever one was fetched/given.
+        // Otherwise, defer to a just-applied web value per-field only while
+        // NTCONTROL's own reading still matches what it read before that
+        // write (see withinWebSignalGrace / webSignalBaseline above).
+        final ntInput = mapInputCode(telemetry['input'] ?? n.input);
+        final ntSignal = formatSignal(rawSignal, fallback: n.signal);
+        final deferInput =
+            withinWebSignalGrace && ntInput == webSignalBaseline.input;
+        final deferSignal =
+            withinWebSignalGrace && ntSignal == webSignalBaseline.signal;
+        final input = webSignal != null
+            ? _formatWebInput(webSignal, ntInput)
+            : (deferInput ? n.input : ntInput);
+        final signal = webSignal != null
+            ? _formatWebSignal(webSignal)
+            : (deferSignal ? n.signal : ntSignal);
+
+        final runtime = formatRuntime(
+          telemetry['runtime'] as String?,
+          fallback: n.runtime,
+        );
+        final lightRuntime = formatLightRuntime(
+          telemetry['lightRuntime'] as String?,
+          fallback: n.lightRuntime,
+        );
+        final intake = formatTemperature(
+          telemetry['intakeTemp'] as String?,
+          fallback: n.intakeTemp,
+        );
+        final exhaust = formatTemperature(
+          telemetry['exhaustTemp'] as String?,
+          fallback: n.exhaustTemp,
+        );
+        final voltage = formatVoltage(
+          telemetry['acVoltage'] as String?,
+          fallback: n.acVoltage,
+        );
+        final errors = formatErrors(
+          telemetry['errors'] as String?,
+          fallback: n.errors,
+        );
+
+        return n.copyWith(
+          name: telemetry['modelName'] ?? n.name,
+          serialNumber: telemetry['serialNumber'] ?? n.serialNumber,
+          powerStatus: powerStatus,
+          shutterStatus: shutterClosed
+              ? ShutterStatus.closed
+              : ShutterStatus.open,
+          input: input,
+          signal: signal,
+          runtime: runtime,
+          lightRuntime: lightRuntime,
+          intakeTemp: intake,
+          exhaustTemp: exhaust,
+          acVoltage: voltage,
+          errors: errors,
+          testPattern:
+              parseTestPattern(telemetry['testPattern'] as String?) ??
+              n.testPattern,
+          connectionStatus: targetStatus,
+          polled: true,
+          lastSeen: null,
+        );
+      });
+      // A new error code is logged by its Projector error alert, with the
+      // code's text and severity, not here.
     } else {
       // If telemetry fails, mark as offline
-      if (oldStatus != ConnectionStatus.offline) {
-        _logEvent(
-          LogEvent(
-            severity: LogSeverity.warning,
-            type: LogEventType.connectivity,
-            message: 'Went offline',
-            projectorIp: node.ipAddress,
-            projectorName: node.name,
-          ),
-        );
+      if (oldStatus != ConnectionStatus.offline || !node.polled) {
+        _logWentOffline(node);
       }
-      state = state.map((n) {
-        if (n.id == node.id) {
-          return n.copyWith(connectionStatus: ConnectionStatus.offline);
-        }
-        return n;
-      }).toList();
-      _notifyStateChanged();
+      _applyPollResult(
+        node.id,
+        (n) => n.copyWith(
+          connectionStatus: ConnectionStatus.offline,
+          polled: true,
+          lastSeen: _lastAnswer[node.id],
+        ),
+      );
     }
-  }
-
-  static const double _cardWidth = 120;
-  static const double _cardHeight = 100;
-  static const double _gridOriginX = 40;
-  static const double _gridOriginY = 40;
-  static const double _gridHGap = 20;
-  static const double _gridVGap = 40;
-  static const int _gridMaxCols = 10;
-
-  (double, double) _gridPosition(int index) {
-    final col = index % _gridMaxCols;
-    final row = index ~/ _gridMaxCols;
-    return (
-      _gridOriginX + col * (_cardWidth + _gridHGap),
-      _gridOriginY + row * (_cardHeight + _gridVGap),
-    );
   }
 
   void addProjectors(List<Map<String, dynamic>> configs) {
     final rand = Random();
 
+    final slots = freeGridSlots(state, configs.length);
     int idx = 0;
     final newNodes = configs.map((config) {
       ConnectionStatus connStatus = ConnectionStatus.offline;
@@ -527,7 +845,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         connStatus = ConnectionStatus.unauthorized;
       }
 
-      final (x, y) = _gridPosition(idx);
+      final (x, y) = slots[idx];
       idx++;
       return ProjectorNode(
         id: '${DateTime.now().microsecondsSinceEpoch}_${rand.nextInt(100000)}_$idx',
@@ -549,90 +867,109 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // Trigger an asynchronous ping for any newly added offline nodes
     for (var node in newNodes) {
       if (node.connectionStatus == ConnectionStatus.offline) {
-        _checkAndSetNodeStatus(node.id, node.ipAddress, node.port);
-      } else if (node.connectionStatus != ConnectionStatus.unauthorized) {
-        _pollSingleProjector(node);
-      }
-    }
-  }
-
-  Future<void> _checkAndSetNodeStatus(String id, String ip, int port) async {
-    final isOnline = await _protocolService.checkConnection(ip, port);
-    if (isOnline) {
-      state = state.map((node) {
-        if (node.id == id) {
-          return node.copyWith(connectionStatus: ConnectionStatus.connected);
-        }
-        return node;
-      }).toList();
-      _notifyStateChanged();
-
-      final targetNode = state.where((n) => n.id == id).firstOrNull;
-      if (targetNode == null) return;
-      await _pollSingleProjector(targetNode);
-    }
-  }
-
-  Future<void> sendCommandToSelected(String cmd) {
-    final selected = ref.read(selectionProvider);
-    return _dispatchToNodes(state.where((n) => selected.contains(n.id)), cmd);
-  }
-
-  /// Runs the guarded Panasonic reset/English/QUAD/four-lamp workflow for the
-  /// currently selected projectors. The service password is never persisted.
-  Future<void> igniteSelected({String servicePassword = ''}) async {
-    final selected = ref.read(selectionProvider);
-    final targets = state.where((n) => selected.contains(n.id)).toList();
-    for (final node in targets) {
-      _logEvent(
-        LogEvent(
-          severity: LogSeverity.info,
-          type: LogEventType.command,
-          message: 'Starting four-lamp startup workflow',
-          projectorIp: node.ipAddress,
-          projectorName: node.name,
-        ),
-      );
-      try {
-        await _protocolService.igniteAllLamps(
+        _checkAndSetNodeStatus(
+          node.id,
           node.ipAddress,
           node.port,
-          node.login,
-          node.password,
-          servicePassword: servicePassword,
-          onProgress: (message) => _logEvent(
-            LogEvent(
-              severity: LogSeverity.info,
-              type: LogEventType.command,
-              message: message,
-              projectorIp: node.ipAddress,
-              projectorName: node.name,
-            ),
-          ),
+          logCameOnline: false,
         );
-        _logEvent(
-          LogEvent(
-            severity: LogSeverity.success,
-            type: LogEventType.command,
-            message: 'Four-lamp startup complete (4/4)',
-            projectorIp: node.ipAddress,
-            projectorName: node.name,
-          ),
-        );
-        await _pollSingleProjector(node);
-      } catch (error) {
-        _logEvent(
-          LogEvent(
-            severity: LogSeverity.error,
-            type: LogEventType.command,
-            message: 'Four-lamp startup failed: $error',
-            projectorIp: node.ipAddress,
-            projectorName: node.name,
-          ),
-        );
+      } else if (node.connectionStatus != ConnectionStatus.unauthorized) {
+        _pollSingleProjector(node, _telemetryConcurrencyFor(state.length));
       }
     }
   }
+
+  /// [logCameOnline] is false for the first check of a just-added node — it
+  /// was never actually offline, only not probed yet, so "Came online" there
+  /// would just be noise.
+  Future<void> _checkAndSetNodeStatus(
+    String id,
+    String ip,
+    int port, {
+    bool logCameOnline = true,
+  }) async {
+    final project = _projectGeneration;
+    final isOnline = await _protocolService.checkConnection(ip, port);
+    if (_isOver(project)) return;
+    if (isOnline) {
+      // An open port isn't an answer: the node stays offline until the poll
+      // gets one. Flipping it to connected here would clear its Offline alert
+      // (and the operator's acknowledgement) on every cycle in which the port
+      // opens but NTCONTROL doesn't reply, e.g. while the projector boots.
+      final targetNode = state.where((n) => n.id == id).firstOrNull;
+      if (targetNode == null) return;
+      await _pollSingleProjector(
+        targetNode,
+        _telemetryConcurrencyFor(state.length),
+        // A just-added node wasn't offline, only not probed yet: anything
+        // but offline keeps "Came online" out of the log.
+        previousStatus: logCameOnline ? null : ConnectionStatus.connected,
+      );
+    } else if (state.where((n) => n.id == id && !n.polled).firstOrNull
+        case final node?) {
+      // Written once: later failed checks of a node already known to be
+      // offline change nothing, so they don't touch state. The first one is
+      // when its Offline alert raises, so the log says so here.
+      _logWentOffline(node);
+      state = [
+        for (final n in state)
+          if (n.id == id) n.copyWith(polled: true) else n,
+      ];
+      _notifyStateChanged();
+    }
+  }
+
+  /// [source] names where the command came from in the Event Log, here and
+  /// in the other sendCommandTo… methods.
+  Future<DispatchResult> sendCommandToSelected(
+    String cmd, {
+    required CommandSource source,
+  }) {
+    final selected = ref.read(selectionProvider);
+    return _dispatchToNodes(
+      state.where((n) => selected.contains(n.id)),
+      cmd,
+      source: source,
+    );
+  }
+
+  /// Sends [cmd] to the projectors with [ids] (the control bar's and the Web
+  /// API's targets, a retry's failed projectors); ids no longer in the
+  /// workspace are left out. [takes] says whether a projector of the given
+  /// model can run [cmd]; one it rejects is skipped as not supported. So is
+  /// one of [ids] that is not in [named], the projectors a question named: a
+  /// model read while it was open adds nobody to the answer.
+  Future<DispatchResult> sendCommandToNodes(
+    Iterable<String> ids,
+    String cmd, {
+    required CommandSource source,
+    bool Function(String model)? takes,
+    Set<String>? named,
+  }) {
+    final wanted = ids.toSet();
+    return _dispatchToNodes(
+      state.where((n) => wanted.contains(n.id)),
+      cmd,
+      source: source,
+      takes: takes,
+      named: named,
+    );
+  }
+
+  /// *Retry failed* on a batch row: [cmd] again to [failedIds] only, by id
+  /// since an IP can change; a projector removed since is skipped.
+  Future<DispatchResult> retryFailed(Iterable<String> failedIds, String cmd) =>
+      sendCommandToNodes(
+        retryTargets(failedIds, state.map((n) => n.id)),
+        cmd,
+        source: CommandSource.retry,
+      );
+
+  // Makes batch ids unique across notifier rebuilds too: the log outlives
+  // the workspace notifier.
+  int _batchSeq = 0;
+  String _nextBatchId() =>
+      '${DateTime.now().microsecondsSinceEpoch}-${_batchSeq++}';
 
   // Caps how many TCP connections _dispatchToNodes and _pollAllProjectors
   // open at once. Firing every node in one Future.wait would open one socket
@@ -645,130 +982,469 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   /// Sends [cmd] to every reachable node in [nodes] concurrently in batches
   /// of [_networkBatchSize], rather than awaiting each one's TCP round-trip
-  /// in sequence.
-  Future<void> _dispatchToNodes(
+  /// in sequence. With more than one node the Event Log gets one batch: a
+  /// line per projector as it answers, all with the same batch id so the log
+  /// shows one row from the first of them, and a summary after the last reply
+  /// that closes the row.
+  Future<DispatchResult> _dispatchToNodes(
     Iterable<ProjectorNode> nodes,
-    String cmd,
-  ) async {
-    final targets = nodes
-        .where(
-          (n) =>
-              n.connectionStatus == ConnectionStatus.connected ||
-              n.connectionStatus == ConnectionStatus.unprotected,
-        )
-        .toList();
+    String cmd, {
+    required CommandSource source,
+    bool Function(String model)? takes,
+    Set<String>? named,
+  }) async {
+    final project = _projectGeneration;
+    final all = nodes.toList();
+    final targets = <ProjectorNode>[];
+    final skipped = <ProjectorNode>[];
+    // Checked here, the one funnel every source goes through, so OSC, the
+    // Web page, a schedule or a custom command can't move a locked lens.
+    final lensMotion = isLensMotionCommand(cmd);
+    bool lensBlocked(ProjectorNode n) => lensMotion && n.lensLocked;
+    // Asked of the model the node has now, not the one a question was asked
+    // about.
+    bool unsupported(ProjectorNode n) =>
+        (named != null && !named.contains(n.id)) ||
+        (takes != null && !takes(n.name));
+    String skipReason(ProjectorNode n) => unsupported(n)
+        ? notSupportedSkipReason
+        : lensBlocked(n)
+        ? lensLockedSkipReason
+        : commandSkipReason(n.connectionStatus);
+    for (final n in all) {
+      if (unsupported(n) || lensBlocked(n)) {
+        skipped.add(n);
+      } else if (n.connectionStatus == ConnectionStatus.connected ||
+          n.connectionStatus == ConnectionStatus.unprotected) {
+        targets.add(n);
+      } else {
+        skipped.add(n);
+      }
+    }
+    final failedIds = <String>{};
+    final batch = all.length > 1
+        ? CommandBatch(
+            id: _nextBatchId(),
+            command: cmd,
+            source: source,
+            target: batchTargetLabel(all, _groups),
+            nodeIds: [
+              for (final n in [...targets, ...skipped]) n.id,
+            ],
+          )
+        : null;
+
+    void logLine(ProjectorNode node, CommandOutcome outcome) {
+      if (batch == null) {
+        // A single projector keeps one row; one that wasn't sent to gets a
+        // grey row too, so a click that did nothing says why.
+        _logEvent(
+          LogEvent(
+            severity: outcome == CommandOutcome.failed
+                ? LogSeverity.error
+                : LogSeverity.info,
+            type: LogEventType.command,
+            message: singleCommandMessage(
+              cmd,
+              outcome,
+              skipReason: skipReason(node),
+            ),
+            projectorIp: node.ipAddress,
+            projectorName: node.name,
+            source: source,
+            outcome: outcome,
+            nodeId: node.id,
+            command: cmd,
+          ),
+        );
+        return;
+      }
+      _logEvent(
+        LogEvent(
+          severity: switch (outcome) {
+            CommandOutcome.sent => LogSeverity.success,
+            CommandOutcome.failed => LogSeverity.error,
+            CommandOutcome.skipped => LogSeverity.info,
+          },
+          type: LogEventType.command,
+          message: batchLineMessage(
+            outcome,
+            reason: switch (outcome) {
+              CommandOutcome.sent => null,
+              CommandOutcome.failed => commandFailedReason,
+              CommandOutcome.skipped => skipReason(node),
+            },
+          ),
+          projectorIp: node.ipAddress,
+          projectorName: node.name,
+          batch: batch,
+          outcome: outcome,
+          nodeId: node.id,
+        ),
+      );
+    }
+
+    for (final n in skipped) {
+      logLine(n, CommandOutcome.skipped);
+    }
 
     for (var start = 0; start < targets.length; start += _networkBatchSize) {
+      // Disposed while the last batch was out: no more commands for nobody.
+      if (!ref.mounted) break;
       final batch = targets.sublist(
         start,
         (start + _networkBatchSize).clamp(0, targets.length),
       );
       await Future.wait(
         batch.map((node) async {
-          final success = await _protocolService.sendCommand(
-            node.ipAddress,
-            node.port,
-            node.login,
-            node.password,
-            cmd,
-          );
-          _logEvent(
-            LogEvent(
-              severity: success ? LogSeverity.info : LogSeverity.error,
-              type: LogEventType.command,
-              message: success
-                  ? 'Sent: ${commandLabel(cmd)}'
-                  : 'Failed: ${commandLabel(cmd)}',
-              projectorIp: node.ipAddress,
-              projectorName: node.name,
-            ),
-          );
-          if (success) {
+          _dispatching.add(node.id);
+          final bool success;
+          try {
+            success = await _protocolService.sendCommand(
+              node.ipAddress,
+              node.port,
+              node.login,
+              node.password,
+              cmd,
+            );
+          } finally {
+            _dispatching.remove(node.id);
+          }
+          // The log and the optimistic update below need a live container.
+          if (!ref.mounted) return;
+          logLine(node, success ? CommandOutcome.sent : CommandOutcome.failed);
+          if (!success) {
+            failedIds.add(node.id);
+          } else if (!_isOver(project)) {
             _applyOptimisticUpdate(node.id, cmd);
           }
         }),
       );
     }
+
+    final result = DispatchResult(
+      command: cmd,
+      ok: targets.length - failedIds.length,
+      // Filtered from targets, not collected in completion order, so the
+      // summary lists projectors in workspace order.
+      failed: [
+        for (final n in targets)
+          if (failedIds.contains(n.id)) n,
+      ],
+      skipped: skipped,
+      // The same order of reasons as [skipReason].
+      lensLocked: [
+        for (final n in skipped)
+          if (!unsupported(n) && lensBlocked(n)) n,
+      ],
+    );
+    if (batch != null && ref.mounted) {
+      _logEvent(
+        LogEvent(
+          severity: result.allOk ? LogSeverity.info : LogSeverity.warning,
+          type: LogEventType.command,
+          message: commandLabel(cmd),
+          source: source,
+          batch: batch,
+        ),
+      );
+    }
+    return result;
   }
 
   // Helper to fetch a single specific telemetry string without hitting the entire sequence
-  Future<void> _pollSpecificTelemetry(
+  // Returns the raw response (null on failure) so callers that need to know
+  // whether the fetched value was actually usable — see
+  // _refreshSignalAfterPowerOn — don't have to re-derive it from state,
+  // which could still hold a stale reading from before this call.
+  Future<String?> _pollSpecificTelemetry(
     ProjectorNode initialNode,
     String command,
   ) async {
+    final project = _projectGeneration;
     // Re-find the node to ensure we have the most current credentials/IP
     final idx = state.indexWhere((n) => n.id == initialNode.id);
-    if (idx == -1) return;
+    if (idx == -1) return null;
     final node = state[idx];
 
-    final response = await _protocolService.sendRawCommand(
-      node.ipAddress,
-      node.port,
-      node.login,
-      node.password,
-      command,
-    );
+    // QVX:POWI1/QVX:NSGS1 use the ER-preserving variant: an ER401 reading on
+    // NSGS1 ("no signal") is real data we want to show immediately, not a
+    // failure to swallow — see sendRawCommandPreservingErrorCodes.
+    final preserveErrorCodes = command == 'QVX:POWI1' || command == 'QVX:NSGS1';
+    final response = preserveErrorCodes
+        ? await _protocolService.sendRawCommandPreservingErrorCodes(
+            node.ipAddress,
+            node.port,
+            node.login,
+            node.password,
+            command,
+          )
+        : await _protocolService.sendRawCommand(
+            node.ipAddress,
+            node.port,
+            node.login,
+            node.password,
+            command,
+          );
+    if (response == null || _isOver(project)) return null;
 
-    if (response != null &&
-        response != 'Timeout' &&
-        !response.contains('Error') &&
-        !response.contains('ERRA')) {
-      state = state.map((n) {
-        if (n.id == node.id) {
-          if (command == 'QSH') {
-            return n.copyWith(
-              shutterStatus: response == '1'
-                  ? ShutterStatus.closed
-                  : ShutterStatus.open,
-            );
-          }
-          // Add other specific telemetry command parses here if needed later
-        }
-        return n;
-      }).toList();
+    state = state.map((n) {
+      if (n.id != node.id) return n;
+      switch (command) {
+        case 'QSH':
+          return n.copyWith(
+            shutterStatus: response == '1'
+                ? ShutterStatus.closed
+                : ShutterStatus.open,
+          );
+        case 'QVX:POWI1':
+          final parsed = parsePowerStatus(response);
+          return parsed == null ? n : n.copyWith(powerStatus: parsed);
+        case 'QVX:NSGS1':
+          final sig = response.replaceAll('NSGS1=', '').trim();
+          return n.copyWith(
+            signal: sig.isEmpty || sig == 'ER401' ? 'NO SIGNAL' : sig,
+          );
+        // Add other specific telemetry command parses here if needed later
+      }
+      return n;
+    }).toList();
+    return response;
+  }
+
+  /// One dispatch to the projectors of all [groupIds], so the concurrency
+  /// cap spans them rather than applying per group. [takes] as in
+  /// [sendCommandToNodes].
+  Future<DispatchResult> sendCommandToGroups(
+    Set<String> groupIds,
+    String cmd, {
+    required CommandSource source,
+    bool Function(String model)? takes,
+  }) => _dispatchToNodes(
+    state.where((n) => groupIds.contains(n.groupId)),
+    cmd,
+    source: source,
+    takes: takes,
+  );
+
+  Future<DispatchResult> sendCommandToAll(
+    String cmd, {
+    required CommandSource source,
+    bool Function(String model)? takes,
+  }) => _dispatchToNodes(state, cmd, source: source, takes: takes);
+
+  /// Turns Lens lock on or off for the projectors with [ids]. A project
+  /// edit (it marks the project changed) but no undo step: see
+  /// [_mergeWithTelemetry]. One log line per projector that changed, of one
+  /// kind, so a selection folds into one row.
+  void setLensLocked(
+    Iterable<String> ids,
+    bool locked, {
+    required CommandSource source,
+  }) {
+    final wanted = ids.toSet();
+    final changed = [
+      for (final n in state)
+        if (wanted.contains(n.id) && n.lensLocked != locked) n,
+    ];
+    if (changed.isEmpty) return;
+    final changedIds = {for (final n in changed) n.id};
+    state = [
+      for (final n in state)
+        changedIds.contains(n.id) ? n.copyWith(lensLocked: locked) : n,
+    ];
+    _notifyStateChanged();
+    final kind = locked ? LogGroupKind.lensLocked : LogGroupKind.lensUnlocked;
+    for (final n in changed) {
+      _logEvent(
+        LogEvent(
+          severity: LogSeverity.info,
+          type: LogEventType.command,
+          message: kind.title,
+          projectorIp: n.ipAddress,
+          projectorName: n.name,
+          source: source,
+          nodeId: n.id,
+          groupKind: kind,
+          projectorGroup: projectorGroupName(n, _groups),
+        ),
+      );
     }
   }
 
-  Future<void> sendCommandToGroup(String groupId, String cmd) =>
-      _dispatchToNodes(state.where((n) => n.groupId == groupId), cmd);
+  /// [setLensLocked] for the selection: locks all of it unless all of it
+  /// is locked already, the way a mixed checkbox turns on first.
+  void toggleLensLockOfSelected({required CommandSource source}) {
+    final selected = ref.read(selectionProvider);
+    final nodes = state.where((n) => selected.contains(n.id));
+    final lockState = lensLockState(nodes.map((n) => n.lensLocked));
+    setLensLocked(selected, lockState != LensLockState.all, source: source);
+  }
 
-  Future<void> sendCommandToAll(String cmd) => _dispatchToNodes(state, cmd);
+  /// Saves the Free grid handles of memory [slot] on node [id] when a Store
+  /// has gone through, or clears them with a null [memory] (a Store of a
+  /// grid without curved edges). A project edit (it marks the project
+  /// changed) but no undo step: see [_mergeWithTelemetry].
+  void setFreeGridCurves(
+    String id,
+    WarpSlot slot,
+    FreeGridMemoryCurves? memory,
+  ) {
+    final index = state.indexWhere((n) => n.id == id);
+    if (index == -1) return;
+    final node = state[index];
+    final next = FreeGridCurves.withMemory(node.freeGridCurves, slot, memory);
+    if (next == node.freeGridCurves) return;
+    state = [
+      for (final n in state) n.id == id ? n.copyWith(freeGridCurves: next) : n,
+    ];
+    _notifyStateChanged();
+  }
+
+  // How long a power-transition tracking loop (below) may keep polling
+  // before giving up and leaving the node on the regular poll cycle — well
+  // above the ~2-19s standby/cooling and turning-on durations measured on a
+  // PT-RQ25KE, generous enough for slower/older models without leaving a
+  // stuck node polling forever (e.g. the command silently failed to reach
+  // the projector despite `sendCommand` reporting success).
+  static const _powerTransitionTimeout = Duration(minutes: 2);
+  static const _powerTransitionPollInterval = Duration(seconds: 2);
+
+  // QVX:NSGS1 lags QVX:POWI1 reaching ON by a couple of seconds even with a
+  // real signal already connected — the projector hasn't finished locking to
+  // it the instant POWI1 flips (measured ~2s behind on a PT-RQ25KE via
+  // tool/power_status_probe.dart, 2026-09-21: POWI1 reached ON at +16s,
+  // NSGS1 didn't report the real resolution until +18s). A single read right
+  // at the ON transition reliably catches it still mid-lock and reads
+  // ER401 — retrying briefly, bounded so a genuinely disconnected input
+  // doesn't poll forever, avoids that false "NO SIGNAL".
+  static const _signalCatchUpTimeout = Duration(seconds: 12);
+
+  // One tracking loop per node — keyed so a command re-sent mid-transition
+  // (e.g. POF while still turningOn) can cancel and replace the loop already
+  // running for that node instead of running two in parallel.
+  final Map<String, Timer> _powerTransitionTimers = {};
+
+  /// Optimistically shows [transitional] immediately, then polls
+  /// `QVX:POWI1` for [nodeId] every [_powerTransitionPollInterval] until it
+  /// actually reaches [target] (or times out). This replaces guessing a
+  /// fixed delay before re-checking telemetry: the real hardware transition
+  /// (turningOn→on takes ~17-19s, cooling→standby ~2s on a PT-RQ25KE, but
+  /// varies by model/conditions) is what ends the loop, not a timer. The
+  /// instant [target] is actually observed, shutter and signal — neither
+  /// meaningful mid-transition — are refreshed too, since that's the exact
+  /// moment they become real again. Input is deliberately not re-fetched
+  /// here: QIN already reads correctly in Standby, unlike QVX:NSGS1.
+  void _startPowerTransitionTracking(
+    String nodeId,
+    PowerStatus transitional,
+    PowerStatus target,
+  ) {
+    _powerTransitionTimers.remove(nodeId)?.cancel();
+
+    state = state
+        .map((n) => n.id == nodeId ? n.copyWith(powerStatus: transitional) : n)
+        .toList();
+    _notifyStateChanged();
+
+    final project = _projectGeneration;
+    final startedAt = DateTime.now();
+
+    void scheduleNext() {
+      final t = Timer(_powerTransitionPollInterval, () async {
+        final node = state.where((n) => n.id == nodeId).firstOrNull;
+        if (node == null) {
+          _powerTransitionTimers.remove(nodeId);
+          return;
+        }
+
+        await _pollSpecificTelemetry(node, 'QVX:POWI1');
+        // onDispose and setNodes cancel the timer, not a callback already
+        // past it.
+        if (_isOver(project)) return;
+        _notifyStateChanged();
+
+        final updated = state.where((n) => n.id == nodeId).firstOrNull;
+        final settled = updated?.powerStatus == target;
+        final timedOut =
+            DateTime.now().difference(startedAt) > _powerTransitionTimeout;
+        if (!settled && !timedOut) {
+          scheduleNext();
+          return;
+        }
+
+        _powerTransitionTimers.remove(nodeId);
+        if (settled && updated != null) {
+          await _pollSpecificTelemetry(updated, 'QSH');
+          if (_isOver(project)) return;
+          if (target == PowerStatus.on) {
+            await _refreshSignalAfterPowerOn(nodeId);
+          } else {
+            final afterShutter = state.where((n) => n.id == nodeId).firstOrNull;
+            if (afterShutter != null) {
+              await _pollSpecificTelemetry(afterShutter, 'QVX:NSGS1');
+            }
+          }
+          if (!ref.mounted) return;
+          _notifyStateChanged();
+        }
+      });
+      _powerTransitionTimers[nodeId] = t;
+    }
+
+    scheduleNext();
+  }
+
+  /// Retries `QVX:NSGS1` for [nodeId] every [_powerTransitionPollInterval]
+  /// until it reports a real reading or [_signalCatchUpTimeout] elapses —
+  /// see that constant's doc comment for why a single read right at the
+  /// turningOn→on transition isn't enough.
+  Future<void> _refreshSignalAfterPowerOn(String nodeId) async {
+    final project = _projectGeneration;
+    final deadline = DateTime.now().add(_signalCatchUpTimeout);
+    while (true) {
+      final node = state.where((n) => n.id == nodeId).firstOrNull;
+      if (node == null) return;
+      final raw = await _pollSpecificTelemetry(node, 'QVX:NSGS1');
+      final sig = raw?.replaceAll('NSGS1=', '').trim();
+      if (!isUnusableSignalValue(sig)) return;
+      if (DateTime.now().isAfter(deadline)) return;
+      await Future.delayed(_powerTransitionPollInterval);
+      if (_isOver(project)) return;
+    }
+  }
+
+  /// Reflects a command another provider sent straight through the protocol
+  /// service (Alignment mode) the same way [_dispatchToNodes] does.
+  void noteCommandSent(String nodeId, String cmd) =>
+      _applyOptimisticUpdate(nodeId, cmd);
 
   void _applyOptimisticUpdate(String nodeId, String cmd) {
-    if (cmd == 'PON') {
+    if (!_commandsSent.isClosed) _commandsSent.add((nodeId: nodeId, cmd: cmd));
+    if (cmd.startsWith('IIS:')) {
+      final input = mapInputCode(cmd.substring(4));
+      state = [
+        for (final n in state)
+          if (n.id == nodeId) n.copyWith(input: input) else n,
+      ];
+      _notifyStateChanged();
+    } else if (cmd.startsWith('OTS:')) {
       state = state
-          .map(
-            (n) => n.id == nodeId ? n.copyWith(powerStatus: PowerStatus.on) : n,
-          )
+          .map((n) => n.id == nodeId ? n.copyWith(testPattern: cmd) : n)
           .toList();
       _notifyStateChanged();
-      final node = state.where((n) => n.id == nodeId).firstOrNull;
-      if (node != null) {
-        late Timer t;
-        t = Timer(const Duration(seconds: 8), () {
-          _optimisticTimers.remove(t);
-          _pollSpecificTelemetry(node, 'QSH');
-        });
-        _optimisticTimers.add(t);
-      }
+    } else if (cmd == 'PON') {
+      _startPowerTransitionTracking(
+        nodeId,
+        PowerStatus.turningOn,
+        PowerStatus.on,
+      );
     } else if (cmd == 'POF') {
-      state = state
-          .map(
-            (n) => n.id == nodeId
-                ? n.copyWith(powerStatus: PowerStatus.standby)
-                : n,
-          )
-          .toList();
-      _notifyStateChanged();
-      final node = state.where((n) => n.id == nodeId).firstOrNull;
-      if (node != null) {
-        late Timer t;
-        t = Timer(const Duration(seconds: 5), () {
-          _optimisticTimers.remove(t);
-          _pollSpecificTelemetry(node, 'QSH');
-        });
-        _optimisticTimers.add(t);
-      }
+      _startPowerTransitionTracking(
+        nodeId,
+        PowerStatus.cooling,
+        PowerStatus.standby,
+      );
     } else if (cmd == 'OSH:0') {
       state = state
           .map(
@@ -790,68 +1466,215 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     }
   }
 
-  static const double _workspaceWidth = 3000.0;
-  static const double _workspaceHeight = 3000.0;
+  /// Ends a card drag: the cards of [startPositions] (id to where each stood
+  /// when the drag began) move by [totalDelta], the card [leaderId] (the one
+  /// under the pointer) snaps to the grid and the rest follow by the same
+  /// amount, the block is kept inside the canvas as a whole, and a block that
+  /// would overlap another card settles in the nearest free spot (see
+  /// [nearestFreeOffset]). [pointerInCard] is where the pointer holds the
+  /// leader, for equally near spots. Every position is written at once, in one
+  /// undo step; a drop that ends where the drag began leaves no step (and the
+  /// redo stack alone). Returns whether any card moved.
+  bool dropCards({
+    required String leaderId,
+    required Offset totalDelta,
+    required Map<String, Offset> startPositions,
+    Offset pointerInCard = Offset.zero,
+  }) {
+    final leaderStart = startPositions[leaderId];
+    final startRects = [
+      for (final n in state)
+        if (startPositions[n.id] case final s?) cardRect(s.dx, s.dy),
+    ];
+    if (leaderStart == null || startRects.isEmpty) return false;
+    final startBounds = boundsOf(startRects);
 
-  static double _clampX(double x) => x.clamp(0.0, _workspaceWidth - _cardWidth);
-  static double _clampY(double y) =>
-      y.clamp(0.0, _workspaceHeight - _cardHeight);
+    // As the live drag shows it, then snapped by the leader.
+    var shift = clampShiftToCanvas(startBounds, totalDelta);
+    shift = clampShiftToCanvas(startBounds, snapShift(leaderStart, shift));
 
-  void setNodePositionsFromDrag(
-    String id,
-    Offset totalDelta,
-    Map<String, Offset> startPositions,
-  ) {
-    final targetNode = state.where((n) => n.id == id).firstOrNull;
-    if (targetNode == null) return;
-    final selected = ref.read(selectionProvider);
-    if (selected.contains(id)) {
-      state = state.map((node) {
-        final start = startPositions[node.id];
-        if (selected.contains(node.id) && start != null) {
-          return node.copyWith(
-            x: _clampX(start.dx + totalDelta.dx),
-            y: _clampY(start.dy + totalDelta.dy),
-          );
-        }
-        return node;
-      }).toList();
-    } else {
-      final start = startPositions[id];
-      if (start == null) return;
-      state = state.map((node) {
-        if (node.id == id) {
-          return node.copyWith(
-            x: _clampX(start.dx + totalDelta.dx),
-            y: _clampY(start.dy + totalDelta.dy),
-          );
-        }
-        return node;
-      }).toList();
+    final atDrop = [for (final r in startRects) r.shift(shift)];
+    final others = [
+      for (final n in state)
+        if (!startPositions.containsKey(n.id)) cardRect(n.x, n.y),
+    ];
+    if (blockHitsOtherCard(atDrop, others)) {
+      final settled = nearestFreeOffset(
+        block: atDrop,
+        others: others,
+        start: startBounds.topLeft,
+        pointer: leaderStart + shift + pointerInCard,
+      );
+      shift = settled - startBounds.topLeft;
     }
+    if (shift == Offset.zero) return false;
+
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (startPositions[n.id] case final s?)
+          n.copyWith(x: s.dx + shift.dx, y: s.dy + shift.dy)
+        else
+          n,
+    ];
+    return true;
   }
 
-  void updateNode(String id, String ip, String login, String password) {
+  /// Runs an Arrange [command] on the cards of [ids] (the selection): the
+  /// cards are aligned, distributed or put in a grid ([grid] for
+  /// [ArrangeCommand.arrangeInGrid]), see [arrangeResult]. Only those cards
+  /// move. Every position is written at once, in one undo step; a result that
+  /// equals the current positions, or that has no free place on the canvas,
+  /// leaves everything as it is and no step. Returns whether any card moved.
+  bool arrangeCards(
+    Iterable<String> ids,
+    ArrangeCommand command, {
+    ArrangeGridOptions? grid,
+  }) {
+    final idSet = ids.toSet();
+    final selected = [
+      for (final n in state)
+        if (idSet.contains(n.id)) n,
+    ];
+    final result = arrangeResult(command, selected, [
+      for (final n in state)
+        if (!idSet.contains(n.id)) cardRect(n.x, n.y),
+    ], grid: grid);
+    if (result == null) return false;
+    final changes = selected.any((n) {
+      final p = result[n.id]!;
+      return p.dx != n.x || p.dy != n.y;
+    });
+    if (!changes) return false;
+
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (result[n.id] case final p?) n.copyWith(x: p.dx, y: p.dy) else n,
+    ];
+    return true;
+  }
+
+  void updateNode(
+    String id,
+    String ip,
+    int port,
+    String login,
+    String password,
+  ) {
     _saveSnapshot();
     state = state.map((node) {
       if (node.id == id) {
         return node.copyWith(
           ipAddress: ip,
+          port: port,
           login: login,
           password: password,
           connectionStatus: ConnectionStatus.offline,
+          polled: false,
+          lastSeen: null,
+          serialNumber: '-',
         );
       }
       return node;
     }).toList();
+    // A new address is a new projector as far as "last seen" and the serial
+    // go.
+    _lastAnswer.remove(id);
     _notifyStateChanged();
-    _checkAndSetNodeStatus(id, ip, 1024);
+    _checkAndSetNodeStatus(id, ip, port);
+  }
+
+  /// Moves every card whose address is [oldIp] to [newIp] in ONE undo step
+  /// (port, login and password stay), and returns how many moved; none: no
+  /// snapshot is taken. Projector Network Setup calls it once a unit that
+  /// changed its address was seen at the new one, so the cards that pointed at
+  /// it follow it. Like [updateNode], each moved card starts as a projector
+  /// never seen (a new address is, as far as its serial and last seen go) and
+  /// is checked right away on the new address.
+  int retargetIp(String oldIp, String newIp) {
+    final ids = {
+      for (final n in state)
+        if (n.ipAddress == oldIp) n.id,
+    };
+    if (ids.isEmpty) return 0;
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (ids.contains(n.id))
+          n.copyWith(
+            ipAddress: newIp,
+            connectionStatus: ConnectionStatus.offline,
+            polled: false,
+            lastSeen: null,
+            serialNumber: '-',
+          )
+        else
+          n,
+    ];
+    ids.forEach(_lastAnswer.remove);
+    _notifyStateChanged();
+    for (final n in state.where((n) => ids.contains(n.id))) {
+      _checkAndSetNodeStatus(n.id, newIp, n.port);
+    }
+    return ids.length;
+  }
+
+  /// Moves each card in [newIpById] to its address, all in ONE undo step, and
+  /// returns how many moved; none: no snapshot is taken. The cards are named by
+  /// id, so the addresses may be exchanged between them (a swap, a shift by
+  /// one): the whole set is applied at once, never one card after another.
+  /// Projector Network Setup calls it once at the end of a bulk run for the
+  /// units that were seen at their new address. A card that is not in the
+  /// project or already has its address is left alone. Each moved card starts
+  /// as in [retargetIp].
+  int retargetCards(Map<String, String> newIpById) {
+    final moves = {
+      for (final n in state)
+        if (newIpById[n.id] case final ip? when ip != n.ipAddress) n.id: ip,
+    };
+    if (moves.isEmpty) return 0;
+    _saveSnapshot();
+    state = [
+      for (final n in state)
+        if (moves[n.id] case final ip?)
+          n.copyWith(
+            ipAddress: ip,
+            connectionStatus: ConnectionStatus.offline,
+            polled: false,
+            lastSeen: null,
+            serialNumber: '-',
+          )
+        else
+          n,
+    ];
+    moves.keys.forEach(_lastAnswer.remove);
+    _notifyStateChanged();
+    for (final n in state.where((n) => moves.containsKey(n.id))) {
+      _checkAndSetNodeStatus(n.id, n.ipAddress, n.port);
+    }
+    return moves.length;
+  }
+
+  // Drops every id-keyed tracking entry a deleted node leaves behind —
+  // otherwise _refreshingNodes/_lastNodeRefresh/_lastWebSignalWrite/
+  // _lastWebSignalBaseline/_powerTransitionTimers only ever grow for the
+  // life of the app process.
+  void _forgetNode(String id) {
+    _refreshingNodes.remove(id);
+    _dispatching.remove(id);
+    _lastNodeRefresh.remove(id);
+    _lastWebSignalWrite.remove(id);
+    _lastWebSignalBaseline.remove(id);
+    _powerTransitionTimers.remove(id)?.cancel();
+    _lastAnswer.remove(id);
   }
 
   void deleteSelected() {
     _saveSnapshot();
     final selected = ref.read(selectionProvider);
     state = state.where((node) => !selected.contains(node.id)).toList();
+    selected.forEach(_forgetNode);
     ref.read(selectionProvider.notifier).clear();
     _notifyStateChanged();
   }
@@ -859,36 +1682,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   void deleteNode(String id) {
     _saveSnapshot();
     state = state.where((node) => node.id != id).toList();
+    _forgetNode(id);
     ref.read(selectionProvider.notifier).removeIds([id]);
     _notifyStateChanged();
-  }
-
-  void snapNodeToGrid(String id) {
-    double snap(double val) => (val / 20).round() * 20.0;
-    final targetNode = state.where((n) => n.id == id).firstOrNull;
-    if (targetNode == null) return;
-    final selected = ref.read(selectionProvider);
-    if (selected.contains(id)) {
-      state = state.map((node) {
-        if (selected.contains(node.id)) {
-          return node.copyWith(
-            x: _clampX(snap(node.x)),
-            y: _clampY(snap(node.y)),
-          );
-        }
-        return node;
-      }).toList();
-    } else {
-      state = state.map((node) {
-        if (node.id == id) {
-          return node.copyWith(
-            x: _clampX(snap(node.x)),
-            y: _clampY(snap(node.y)),
-          );
-        }
-        return node;
-      }).toList();
-    }
   }
 
   void selectNodeOnDown(String id, {bool multiSelect = false}) {
@@ -947,8 +1743,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   void selectNodesInRect(Rect selectionRect, {bool append = false}) {
     final next = <String>{};
     for (final node in state) {
-      // Fixed size for cards for intersection logic (120x100 based on 6x5 grid cells)
-      final nodeRect = Rect.fromLTWH(node.x, node.y, 120, 100);
+      final nodeRect = Rect.fromLTWH(node.x, node.y, kCardWidth, kCardHeight);
       final isOverlapping = selectionRect.overlaps(nodeRect);
 
       if (append) {

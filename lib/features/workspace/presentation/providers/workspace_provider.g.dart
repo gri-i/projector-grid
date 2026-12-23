@@ -20,7 +20,7 @@ final class WorkspaceNotifierProvider
         argument: null,
         retry: null,
         name: r'workspaceProvider',
-        isAutoDispose: true,
+        isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
@@ -41,13 +41,13 @@ final class WorkspaceNotifierProvider
   }
 }
 
-String _$workspaceNotifierHash() => r'3a8a5bfc703db46316ad285768c5bb3e4b719e99';
+String _$workspaceNotifierHash() => r'5e6a394fad6b69b385e03eeed0d518c87b48f80a';
 
 abstract class _$WorkspaceNotifier extends $Notifier<List<ProjectorNode>> {
   List<ProjectorNode> build();
   @$mustCallSuper
   @override
-  void runBuild() {
+  WhenComplete runBuild() {
     final ref = this.ref as $Ref<List<ProjectorNode>, List<ProjectorNode>>;
     final element =
         ref.element
@@ -57,6 +57,6 @@ abstract class _$WorkspaceNotifier extends $Notifier<List<ProjectorNode>> {
               Object?,
               Object?
             >;
-    element.handleCreate(ref, build);
+    return element.handleCreate(ref, build);
   }
 }

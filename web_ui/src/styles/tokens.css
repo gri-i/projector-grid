@@ -1,0 +1,202 @@
+/*
+ * Design tokens from the app's theme (`app_theme.dart`: the colour scheme from
+ * seed #1A73E8 and `AppStatusColors`). Light by default; dark follows
+ * prefers-color-scheme unless the page pins a theme via data-theme on <html>.
+ * Status colours (ok / warn / err) are only ever taken from here.
+ *
+ * Each theme block sets the palette only; the roles the components use are
+ * derived from it once, in the last :root block.
+ */
+:root {
+  color-scheme: light;
+  /* Window (the scaffold), bars and panels (surface), cards (lowest). */
+  --win: #ececef;
+  --bar: #f6f5f7;
+  --card: #ffffff;
+  /* Menus and popovers (surfaceContainerHigh), fields (lowest), tiles and
+     neutral pills (surfaceContainerHighest). */
+  --menu: #e5e4e6;
+  --field: #ffffff;
+  --soft: #dfdee0;
+  /* onSurface, onSurfaceVariant, outline; outlineVariant for borders. */
+  --t1: #1b1b1d;
+  --t2: #474648;
+  --t3: #787778;
+  --outline-variant: #c8c6c7;
+  --primary: #435e91;
+  --on-primary: #ffffff;
+  --pc: #dee2f2;
+  --on-pc: #424753;
+  --ok: #1e7b3a;
+  --warn: #8a5300;
+  --err: #ba1a1a;
+  --on-err: #ffffff;
+  /* The button of a panel item that the selected projector has now. */
+  --mark: color-mix(in srgb, var(--primary) 10%, transparent);
+  /* The selected tab of a segmented strip (controls.css): a lifted field with
+     an outlineVariant edge; the dark theme uses primaryContainer instead. */
+  --seg-on: var(--field);
+  --seg-on-line: var(--outline-variant);
+  --seg-on-text: var(--t1);
+  /* Alignment mode (AppTheme.alignmentAccent / alignmentNeighbour). */
+  --align: #e8710a;
+  --align-2: #f7b77e;
+  --scrim: rgba(16, 24, 40, 0.42);
+  --sh-1: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --sh-2: 0 8px 24px -6px rgba(16, 24, 40, 0.18);
+  --sh-3: 0 24px 56px -12px rgba(16, 24, 40, 0.32);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --win: #1a1b20;
+    --bar: #1e1f25;
+    --card: #282a2f;
+    --menu: #282a2f;
+    --field: #0c0e13;
+    --soft: #33353a;
+    --t1: #e2e2e9;
+    --t2: #c4c6d0;
+    --t3: #8e9099;
+    --outline-variant: #44474f;
+    --primary: #adc7ff;
+    --on-primary: #0f2f60;
+    --pc: #2a4678;
+    --on-pc: #d8e2ff;
+    --ok: #6dd58c;
+    --warn: #f5b544;
+    --err: #ffb4ab;
+    --on-err: #690005;
+    --mark: color-mix(in srgb, var(--primary) 12%, transparent);
+    --seg-on: var(--pc);
+    --seg-on-line: color-mix(in srgb, var(--primary) 50%, transparent);
+    --seg-on-text: var(--on-pc);
+    --align: #ff9e40;
+    --align-2: #ffddb3;
+    --scrim: rgba(0, 0, 0, 0.6);
+    --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --sh-2: 0 8px 24px -6px rgba(0, 0, 0, 0.6);
+    --sh-3: 0 24px 56px -12px rgba(0, 0, 0, 0.8);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --win: #1a1b20;
+  --bar: #1e1f25;
+  --card: #282a2f;
+  --menu: #282a2f;
+  --field: #0c0e13;
+  --soft: #33353a;
+  --t1: #e2e2e9;
+  --t2: #c4c6d0;
+  --t3: #8e9099;
+  --outline-variant: #44474f;
+  --primary: #adc7ff;
+  --on-primary: #0f2f60;
+  --pc: #2a4678;
+  --on-pc: #d8e2ff;
+  --ok: #6dd58c;
+  --warn: #f5b544;
+  --err: #ffb4ab;
+  --on-err: #690005;
+  --mark: color-mix(in srgb, var(--primary) 12%, transparent);
+  --seg-on: var(--pc);
+  --seg-on-line: color-mix(in srgb, var(--primary) 50%, transparent);
+  --seg-on-text: var(--on-pc);
+  --align: #ff9e40;
+  --align-2: #ffddb3;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --sh-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --sh-2: 0 8px 24px -6px rgba(0, 0, 0, 0.6);
+  --sh-3: 0 24px 56px -12px rgba(0, 0, 0, 0.8);
+}
+
+/* Roles, from the palette above (same element, so they follow the theme). */
+:root {
+  /* Text: the visual rules' four colours; disabled only for disabled controls. */
+  --disabled: color-mix(in srgb, var(--t1) 38%, transparent);
+  /* Borders (outlineVariant) and the dividers inside a card (60 %). */
+  --line-strong: var(--outline-variant);
+  --line: color-mix(in srgb, var(--outline-variant) 60%, transparent);
+  /* The edge of a field and of a command button (the app's outline at 60 %). */
+  --field-line: color-mix(in srgb, var(--t3) 60%, transparent);
+  --hover: color-mix(in srgb, var(--t1) 7%, transparent);
+  /* Status fills and borders as the app's StatusPill: 14 % and 35 %. */
+  --ok-soft: color-mix(in srgb, var(--ok) 14%, transparent);
+  --warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+  --err-soft: color-mix(in srgb, var(--err) 14%, transparent);
+  --align-soft: color-mix(in srgb, var(--align) 14%, transparent);
+  --on-align: #231200;
+
+  /* The page's older names, kept so every component takes the app's colours. */
+  --app: var(--win);
+  --surface: var(--bar);
+  --surface-2: var(--card);
+  --item: var(--card);
+  --text: var(--t1);
+  --muted: var(--t2);
+  --faint: var(--t3);
+  --accent: var(--primary);
+  --accent-hover: color-mix(in srgb, var(--primary) 88%, var(--t1));
+  --accent-soft: color-mix(in srgb, var(--primary) 14%, transparent);
+  --accent-line: color-mix(in srgb, var(--primary) 45%, transparent);
+  --on-accent: var(--on-primary);
+
+  --r-lg: 14px;
+  --r: 10px;
+  --r-sm: 7px;
+  --sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--app);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.45;
+  /* The app's tracking for Inter: +1 % up to 14 px (AppTheme.tracking). */
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  /* The browser's own tap flash paints over everything, even a dialog the
+     tap just opened; the page's controls show their own pressed state. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+/* The ring follows the control's own radius (a pill gets a pill ring), so no
+   radius is forced here. A field shows its own 2 px border instead. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

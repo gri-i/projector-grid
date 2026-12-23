@@ -1,182 +1,22 @@
-import 'dart:math';
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/theme/app_theme.dart';
 import '../../domain/projector_group.dart';
 import '../providers/workspace_provider.dart';
+import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
+import 'common/scroll_fade.dart';
+import 'dialog_title_bar.dart';
+import 'groups/group_row.dart';
+import 'groups/new_group_card.dart';
 
-const List<Color> _presetColors = [
-  Colors.red,
-  Colors.pink,
-  Colors.purple,
-  Colors.deepPurple,
-  Colors.indigo,
-  Colors.blue,
-  Colors.lightBlue,
-  Colors.cyan,
-  Colors.teal,
-  Colors.green,
-  Colors.lightGreen,
-  Colors.lime,
-  Colors.amber,
-  Colors.orange,
-  Colors.deepOrange,
-  Colors.brown,
-];
+export 'groups/new_group_dialog.dart' show showNewGroupDialog;
 
-/// Shows the New / Edit Group dialog. Returns the created/updated group, or null.
-/// Can be called standalone (from context menu "New Group...") or from ManageGroupsDialog.
-Future<ProjectorGroup?> showGroupEditorDialog(
-  BuildContext context,
-  WidgetRef ref, {
-  ProjectorGroup? existing,
-}) {
-  final nameController = TextEditingController(text: existing?.name ?? '');
-  var selectedColor = existing != null ? Color(existing.color) : _presetColors[0];
-  String? nameError;
-
-  return showDialog<ProjectorGroup>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) {
-        final theme = Theme.of(ctx);
-        final cs = theme.colorScheme;
-        return Dialog(
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          child: SizedBox(
-            width: 380,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Title bar
-                Container(
-                  color: theme.colorScheme.surfaceContainerHigh,
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-                  child: Text(
-                    existing != null ? 'Edit Group' : 'New Group',
-                    style: theme.textTheme.titleMedium,
-                  ),
-                ),
-                const Divider(height: 1),
-                // Content
-                Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TextField(
-                        controller: nameController,
-                        decoration: InputDecoration(
-                          labelText: 'Group Name',
-                          border: const OutlineInputBorder(),
-                          errorText: nameError,
-                          labelStyle: TextStyle(color: cs.onSurfaceVariant.withValues(alpha: 0.5)),
-                          floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) {
-                            if (states.contains(WidgetState.error)) return TextStyle(color: cs.error);
-                            return TextStyle(color: cs.primary);
-                          }),
-                        ),
-                        autofocus: true,
-                        onChanged: (_) {
-                          if (nameError != null) {
-                            setDialogState(() => nameError = null);
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 16),
-                      Text('Color', style: theme.textTheme.bodySmall),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: _presetColors.map((color) {
-                          final isSelected = color.toARGB32() == selectedColor.toARGB32();
-                          return GestureDetector(
-                            onTap: () => setDialogState(() => selectedColor = color),
-                            child: Container(
-                              width: 28,
-                              height: 28,
-                              decoration: BoxDecoration(
-                                color: color,
-                                shape: BoxShape.circle,
-                                border: isSelected
-                                    ? Border.all(color: theme.colorScheme.onSurface, width: 2.5)
-                                    : null,
-                              ),
-                              child: isSelected
-                                  ? const Icon(Icons.check, size: 16, color: Colors.white)
-                                  : null,
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 24),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: const Text('Cancel'),
-                          ),
-                          const SizedBox(width: 12),
-                          FilledButton(
-                            onPressed: () {
-                              final name = nameController.text.trim();
-                              if (name.isEmpty) {
-                                setDialogState(() => nameError = 'Group name is required');
-                                return;
-                              }
-
-                              // Check for duplicate name or OSC address collision
-                              final notifier = ref.read(workspaceProvider.notifier);
-                              final existingGroups = notifier.groups;
-                              final oscAddress = '/group/${name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}';
-                              final isDuplicate = existingGroups.any((g) =>
-                                  g.id != existing?.id &&
-                                  (g.name.toLowerCase() == name.toLowerCase() ||
-                                   g.oscAddress == oscAddress));
-                              if (isDuplicate) {
-                                setDialogState(() => nameError = 'A group with this name already exists');
-                                return;
-                              }
-                              ProjectorGroup result;
-                              if (existing != null) {
-                                result = existing.copyWith(
-                                  name: name,
-                                  color: selectedColor.toARGB32(),
-                                  oscAddress: oscAddress,
-                                );
-                                notifier.updateGroup(result);
-                              } else {
-                                final id = '${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(99999)}';
-                                result = ProjectorGroup(
-                                  id: id,
-                                  name: name,
-                                  color: selectedColor.toARGB32(),
-                                  oscAddress: oscAddress,
-                                );
-                                notifier.addGroup(result);
-                              }
-                              Navigator.pop(ctx, result);
-                            },
-                            child: Text(existing != null ? 'Save' : 'Create'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    ),
-  );
-}
-
+/// Manage Groups: a summary line with *New group*, the New group form when
+/// open, and one card with a row per group that edits in place.
 class ManageGroupsDialog extends ConsumerStatefulWidget {
   const ManageGroupsDialog({super.key});
 
@@ -184,143 +24,209 @@ class ManageGroupsDialog extends ConsumerStatefulWidget {
   ConsumerState<ManageGroupsDialog> createState() => _ManageGroupsDialogState();
 }
 
-class _ManageGroupsDialogState extends ConsumerState<ManageGroupsDialog> {
-  void _confirmDeleteGroup(ProjectorGroup group) {
-    final nodes = ref.read(workspaceProvider);
-    final memberCount = nodes.where((n) => n.groupId == group.id).length;
+class _ManageGroupsDialogState extends ConsumerState<ManageGroupsDialog>
+    with SingleTickerProviderStateMixin {
+  late final _newForm = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+  late final _newFormCurve = CurvedAnimation(
+    parent: _newForm,
+    curve: Curves.easeOut,
+  );
+  final _scroll = ScrollController();
 
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Group'),
-        content: Text(
-          memberCount > 0
-              ? 'Are you sure you want to delete "${group.name}"?\n$memberCount projector(s) will be unassigned.'
-              : 'Are you sure you want to delete "${group.name}"?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              ref.read(workspaceProvider.notifier).deleteGroup(group.id);
-              Navigator.pop(ctx);
-              setState(() {});
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
+  /// The form stays built while it collapses; [_newClosing] keeps it from
+  /// taking a second click meanwhile.
+  bool _newOpen = false;
+  bool _newClosing = false;
+
+  /// A fresh form (empty name, next unused colour) each time it opens.
+  int _newFormGeneration = 0;
+  String? _editingId;
+  String? _highlightId;
+  Timer? _highlightTimer;
+
+  @override
+  void dispose() {
+    _highlightTimer?.cancel();
+    _newFormCurve.dispose();
+    _newForm.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _openNewForm() {
+    setState(() {
+      _newOpen = true;
+      _newClosing = false;
+      _newFormGeneration++;
+    });
+    _newForm.forward(from: 0);
+  }
+
+  Future<void> _closeNewForm() async {
+    setState(() => _newClosing = true);
+    await _newForm.reverse();
+    if (!mounted) return;
+    setState(() {
+      _newOpen = false;
+      _newClosing = false;
+    });
+  }
+
+  void _onCreated(ProjectorGroup group) {
+    _highlightTimer?.cancel();
+    setState(() => _highlightId = group.id);
+    _highlightTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _highlightId = null);
+    });
+    _closeNewForm();
+    // New groups go to the end of the list, which may be scrolled away.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final groups = ref.watch(workspaceProvider.notifier).groups;
     final nodes = ref.watch(workspaceProvider);
+    final counts = <String, int>{};
+    for (final n in nodes) {
+      final id = n.groupId;
+      if (id != null) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    final groupIds = {for (final g in groups) g.id};
+    final assigned = nodes.where((n) => groupIds.contains(n.groupId)).length;
+    final summary =
+        '${groups.length} group${groups.length == 1 ? '' : 's'}, '
+        '$assigned of ${nodes.length} '
+        'projector${nodes.length == 1 ? '' : 's'} assigned';
 
     return Dialog(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: SizedBox(
-        width: 460,
-        height: 480,
-        child: Column(
-          mainAxisSize: MainAxisSize.max,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Title bar
-            Container(
-              color: theme.colorScheme.surfaceContainerHigh,
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-              child: Row(
-                children: [
-                  Text('Manage Groups', style: theme.textTheme.titleMedium),
-                  const Spacer(),
-                  FilledButton.icon(
-                    onPressed: () async {
-                      await showGroupEditorDialog(context, ref);
-                      setState(() {});
-                    },
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('New Group'),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            // Content
-            Expanded(
-              child: groups.isEmpty
-                  ? Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 640),
+        child: SizedBox.expand(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const DialogTitleBar(icon: Icons.layers, title: 'Manage Groups'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                child: Row(
+                  children: [
+                    Expanded(
                       child: Text(
-                        'No groups created yet',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                        summary,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.of(context).description,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    // Filled: the dialog's main action. Disabled while the
+                    // form is open, so its Create is the only filled button.
+                    RingFocus(
+                      radius: RingFocus.buttonRadius,
+                      child: FilledButton.icon(
+                        style: RingFocus.style(),
+                        onPressed: _newOpen ? null : _openNewForm,
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('New group'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Above the scrolling list so the form can't scroll away.
+              if (_newOpen)
+                FadeTransition(
+                  opacity: _newFormCurve,
+                  child: SizeTransition(
+                    sizeFactor: _newFormCurve,
+                    alignment: Alignment.topCenter,
+                    child: IgnorePointer(
+                      ignoring: _newClosing,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                        child: NewGroupCard(
+                          key: ValueKey(_newFormGeneration),
+                          onCancel: _closeNewForm,
+                          onCreated: _onCreated,
                         ),
                       ),
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      itemCount: groups.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1, indent: 16, endIndent: 16),
-                      itemBuilder: (context, index) {
-                        final group = groups[index];
-                        final memberCount = nodes.where((n) => n.groupId == group.id).length;
-                        return ListTile(
-                          leading: Container(
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(
-                              color: Color(group.color),
-                              shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: groups.isEmpty
+                    ? (_newOpen ? const SizedBox.shrink() : const _EmptyState())
+                    : ScrollFade(
+                        child: Scrollbar(
+                          controller: _scroll,
+                          child: SingleChildScrollView(
+                            controller: _scroll,
+                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+                            child: DialogCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final (i, g) in groups.indexed)
+                                    GroupRow(
+                                      key: ValueKey(g.id),
+                                      group: g,
+                                      first: i == 0,
+                                      memberCount: counts[g.id] ?? 0,
+                                      expanded: _editingId == g.id,
+                                      highlighted: _highlightId == g.id,
+                                      onToggle: () => setState(
+                                        () => _editingId = _editingId == g.id
+                                            ? null
+                                            : g.id,
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
                           ),
-                          title: Text(group.name),
-                          subtitle: Text(
-                            [
-                              '$memberCount projector${memberCount != 1 ? 's' : ''}',
-                              if (group.oscAddress.isNotEmpty) group.oscAddress,
-                            ].join('  ·  '),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.edit_outlined, size: 18),
-                                onPressed: () async {
-                                  await showGroupEditorDialog(context, ref, existing: group);
-                                  setState(() {});
-                                },
-                                tooltip: 'Edit',
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.delete_outline, size: 18),
-                                onPressed: () => _confirmDeleteGroup(group),
-                                tooltip: 'Delete',
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            // Close button
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Close'),
-                  ),
-                ],
+                        ),
+                      ),
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppText.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.layers_outlined, size: 40, color: t.secondary),
+            const SizedBox(height: 12),
+            Text('No groups yet', style: t.cardTitle),
+            const SizedBox(height: 4),
+            Text(
+              'Create one, then assign projectors via the grid',
+              textAlign: TextAlign.center,
+              style: t.description,
             ),
           ],
         ),

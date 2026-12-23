@@ -1,20 +1,31 @@
-import 'dart:io' show Platform;
-
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/docs_service.dart';
+import '../../domain/arrange_rules.dart';
+import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
+import '../providers/arrange_availability_provider.dart';
+import '../providers/command_panel_provider.dart';
+import '../providers/edit_history_status_provider.dart';
+import '../providers/monitoring_view_provider.dart';
 import '../providers/project_provider.dart';
 import '../providers/workspace_provider.dart';
 import 'about_dialog.dart';
 import 'add_projector_dialog.dart';
+import 'alignment_banner.dart';
+import 'arrange/arrange_menu.dart';
 import 'keyboard_shortcuts_dialog.dart';
 import 'manage_groups_dialog.dart';
+import 'monitoring_table.dart';
 import 'preferences_dialog.dart';
-import 'scheduled_tasks_dialog.dart';
+import 'projector_network_setup_dialog.dart';
+import 'scheduled_tasks/scheduled_tasks_dialog.dart';
 import 'top_menu_bar.dart';
+import 'update_dialog.dart';
 
 /// Wraps [child] with a native macOS menu bar via [PlatformMenuBar].
 /// On Windows/Linux the widget is a transparent pass-through.
@@ -25,18 +36,48 @@ class MacMenuBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!Platform.isMacOS) return child;
+    // Not dart:io's Platform: `flutter test` on a Mac host would build the
+    // native menu, which only the real macOS embedder can take.
+    if (defaultTargetPlatform != TargetPlatform.macOS) return child;
 
     final recentProjects = ref.watch(
       projectStateProvider.select((s) => s.recentProjects),
     );
-    ref.watch(workspaceProvider); // rebuild when undo/redo availability changes
+    // Not workspaceProvider directly — that rebuilds this native menu (an
+    // expensive PlatformMenuBar round trip) on every telemetry poll tick;
+    // editHistoryStatusProvider dedupes down to only real undo/redo changes.
+    final editHistory = ref.watch(editHistoryStatusProvider);
+    final arrange = ref.watch(arrangeAvailabilityProvider);
     final projectNotifier = ref.read(projectStateProvider.notifier);
     final wsNotifier = ref.read(workspaceProvider.notifier);
     final showLogs = ref.watch(appSettingsProvider.select((s) => s.showLogs));
-    final isMonitoringView =
-        ref.watch(appSettingsProvider.select((s) => s.isMonitoringView));
+    final alignmentActive = ref.watch(
+      alignmentProvider.select((s) => s.active),
+    );
+    final isMonitoringView = ref.watch(
+      appSettingsProvider.select((s) => s.isMonitoringView),
+    );
+    final monitoringColumns = ref.watch(
+      monitoringViewProvider.select((s) => s.columns),
+    );
+    final monitoringView = ref.read(monitoringViewProvider.notifier);
+    final monitoringFitToWidth = ref.watch(
+      appSettingsProvider.select((s) => s.monitoringFitToWidth),
+    );
+    final monitoringDensity = ref.watch(
+      appSettingsProvider.select((s) => s.monitoringDensity),
+    );
+    final monitoringGroupBy = ref.watch(
+      monitoringViewProvider.select((s) => s.groupByGroup),
+    );
+    final visibleColumns = MonitoringTable.resolveVisible(monitoringColumns);
     final settingsNotifier = ref.read(appSettingsProvider.notifier);
+    // Another route (a dialog, a popup) is above the main screen. isCurrentOf
+    // registers a dependency, so the menu rebuilds only when a route is pushed
+    // or popped, not on telemetry ticks. A native menu is not covered by the
+    // modal barrier, so items that open a window or change the project are
+    // built disabled meanwhile (NSMenu then also skips their key equivalents).
+    final underDialog = ModalRoute.isCurrentOf(context) == false;
 
     return PlatformMenuBar(
       menus: <PlatformMenuItem>[
@@ -48,13 +89,24 @@ class MacMenuBar extends ConsumerWidget {
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
                   label: 'About Projector Grid',
-                  onSelected: () {
-                    if (!context.mounted) return;
-                    showDialog(
-                      context: context,
-                      builder: (_) => const AppAboutDialog(),
-                    );
-                  },
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          showDialog(
+                            context: context,
+                            builder: (_) => const AppAboutDialog(),
+                          );
+                        },
+                ),
+                PlatformMenuItem(
+                  label: 'Check for Updates…',
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          checkForUpdatesAndShow(context, ref);
+                        },
                 ),
               ],
             ),
@@ -66,13 +118,15 @@ class MacMenuBar extends ConsumerWidget {
                     LogicalKeyboardKey.comma,
                     meta: true,
                   ),
-                  onSelected: () {
-                    if (!context.mounted) return;
-                    showDialog(
-                      context: context,
-                      builder: (_) => const PreferencesDialog(),
-                    );
-                  },
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          showDialog(
+                            context: context,
+                            builder: (_) => const PreferencesDialog(),
+                          );
+                        },
                 ),
               ],
             ),
@@ -118,13 +172,12 @@ class MacMenuBar extends ConsumerWidget {
                     LogicalKeyboardKey.keyN,
                     meta: true,
                   ),
-                  onSelected: () async {
-                    if (!context.mounted) return;
-                    if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                      return;
-                    }
-                    projectNotifier.newProject();
-                  },
+                  onSelected: underDialog
+                      ? null
+                      : () async {
+                          if (!context.mounted) return;
+                          await TopMenuBar.newProject(context, ref);
+                        },
                 ),
                 PlatformMenuItem(
                   label: 'Open…',
@@ -132,13 +185,12 @@ class MacMenuBar extends ConsumerWidget {
                     LogicalKeyboardKey.keyO,
                     meta: true,
                   ),
-                  onSelected: () async {
-                    if (!context.mounted) return;
-                    if (!await TopMenuBar.confirmUnsavedChanges(context, ref)) {
-                      return;
-                    }
-                    await projectNotifier.pickAndOpenProject();
-                  },
+                  onSelected: underDialog
+                      ? null
+                      : () async {
+                          if (!context.mounted) return;
+                          await TopMenuBar.openProject(context, ref);
+                        },
                 ),
                 PlatformMenu(
                   label: 'Open Recent',
@@ -153,24 +205,26 @@ class MacMenuBar extends ConsumerWidget {
                           ...recentProjects.map(
                             (path) => PlatformMenuItem(
                               label: projectFileName(path),
-                              onSelected: () async {
-                                if (!context.mounted) return;
-                                if (!await TopMenuBar.confirmUnsavedChanges(
-                                  context,
-                                  ref,
-                                )) {
-                                  return;
-                                }
-                                await projectNotifier.openProject(path);
-                              },
+                              onSelected: underDialog
+                                  ? null
+                                  : () async {
+                                      if (!context.mounted) return;
+                                      await TopMenuBar.openProject(
+                                        context,
+                                        ref,
+                                        path,
+                                      );
+                                    },
                             ),
                           ),
                           PlatformMenuItemGroup(
                             members: <PlatformMenuItem>[
                               PlatformMenuItem(
                                 label: 'Clear Recent Projects',
-                                onSelected: () =>
-                                    projectNotifier.clearRecentProjects(),
+                                onSelected: underDialog
+                                    ? null
+                                    : () =>
+                                          projectNotifier.clearRecentProjects(),
                               ),
                             ],
                           ),
@@ -186,7 +240,9 @@ class MacMenuBar extends ConsumerWidget {
                     LogicalKeyboardKey.keyS,
                     meta: true,
                   ),
-                  onSelected: () => projectNotifier.saveProject(),
+                  onSelected: underDialog
+                      ? null
+                      : () => projectNotifier.saveProject(),
                 ),
                 PlatformMenuItem(
                   label: 'Save As…',
@@ -195,7 +251,9 @@ class MacMenuBar extends ConsumerWidget {
                     meta: true,
                     shift: true,
                   ),
-                  onSelected: () => projectNotifier.saveProjectAs(),
+                  onSelected: underDialog
+                      ? null
+                      : () => projectNotifier.saveProjectAs(),
                 ),
               ],
             ),
@@ -214,8 +272,9 @@ class MacMenuBar extends ConsumerWidget {
                     LogicalKeyboardKey.keyZ,
                     meta: true,
                   ),
-                  onSelected:
-                      wsNotifier.canUndo ? () => wsNotifier.undo() : null,
+                  onSelected: !underDialog && editHistory.canUndo
+                      ? () => wsNotifier.undo()
+                      : null,
                 ),
                 PlatformMenuItem(
                   label: 'Redo',
@@ -224,11 +283,35 @@ class MacMenuBar extends ConsumerWidget {
                     meta: true,
                     shift: true,
                   ),
-                  onSelected:
-                      wsNotifier.canRedo ? () => wsNotifier.redo() : null,
+                  onSelected: !underDialog && editHistory.canRedo
+                      ? () => wsNotifier.redo()
+                      : null,
                 ),
               ],
             ),
+          ],
+        ),
+
+        // Arrange: no icons and no tooltips, the platform shows neither.
+        PlatformMenu(
+          label: 'Arrange',
+          menus: <PlatformMenuItem>[
+            for (final group in arrangeMenuGroups)
+              PlatformMenuItemGroup(
+                members: <PlatformMenuItem>[
+                  for (final command in group)
+                    PlatformMenuItem(
+                      label: command.label,
+                      onSelected:
+                          !underDialog && arrange.reasonFor(command) == null
+                          ? () {
+                              if (!context.mounted) return;
+                              runArrangeCommand(context, ref, command);
+                            }
+                          : null,
+                    ),
+                ],
+              ),
           ],
         ),
 
@@ -240,44 +323,73 @@ class MacMenuBar extends ConsumerWidget {
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
                   label: 'Add Projectors',
-                  onSelected: () {
-                    if (!context.mounted) return;
-                    final existingIps = ref
-                        .read(workspaceProvider)
-                        .map((n) => n.ipAddress)
-                        .toList();
-                    showDialog(
-                      context: context,
-                      builder: (context) => AddProjectorDialog(
-                        existingIps: existingIps,
-                        onAddProjectors: (projectors) {
-                          ref
-                              .read(workspaceProvider.notifier)
-                              .addProjectors(projectors);
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          final existingIps = ref
+                              .read(workspaceProvider)
+                              .map((n) => n.ipAddress)
+                              .toList();
+                          showDialog(
+                            context: context,
+                            builder: (context) => AddProjectorDialog(
+                              existingIps: existingIps,
+                              onAddProjectors: (projectors) {
+                                ref
+                                    .read(workspaceProvider.notifier)
+                                    .addProjectors(projectors);
+                              },
+                            ),
+                          );
                         },
-                      ),
-                    );
-                  },
+                ),
+                PlatformMenuItem(
+                  label: 'Projector Network Setup',
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          showDialog(
+                            context: context,
+                            builder: (_) => const ProjectorNetworkSetupDialog(),
+                          );
+                        },
                 ),
                 PlatformMenuItem(
                   label: 'Manage Groups',
-                  onSelected: () {
-                    if (!context.mounted) return;
-                    showDialog(
-                      context: context,
-                      builder: (_) => const ManageGroupsDialog(),
-                    );
-                  },
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          showDialog(
+                            context: context,
+                            builder: (_) => const ManageGroupsDialog(),
+                          );
+                        },
                 ),
                 PlatformMenuItem(
                   label: 'Scheduled Tasks',
-                  onSelected: () {
-                    if (!context.mounted) return;
-                    showDialog(
-                      context: context,
-                      builder: (_) => const ScheduledTasksDialog(),
-                    );
-                  },
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          showDialog(
+                            context: context,
+                            builder: (_) => const ScheduledTasksDialog(),
+                          );
+                        },
+                ),
+                // No native shortcut: Cmd+L is bound in
+                // main_workspace_screen.dart, and a toggle firing from both
+                // would cancel itself out.
+                PlatformMenuItem(
+                  label: alignmentActive
+                      ? '✓ Alignment Mode'
+                      : 'Alignment Mode',
+                  onSelected: underDialog
+                      ? null
+                      : () => toggleAlignmentMode(ref),
                 ),
               ],
             ),
@@ -286,7 +398,9 @@ class MacMenuBar extends ConsumerWidget {
                 PlatformMenuItem(
                   label: 'Refresh',
                   shortcut: const SingleActivator(LogicalKeyboardKey.f5),
-                  onSelected: () => wsNotifier.refreshAll(),
+                  onSelected: underDialog
+                      ? null
+                      : () => wsNotifier.refreshAll(),
                 ),
               ],
             ),
@@ -325,6 +439,101 @@ class MacMenuBar extends ConsumerWidget {
                 ),
               ],
             ),
+            PlatformMenuItemGroup(
+              members: <PlatformMenuItem>[
+                PlatformMenu(
+                  label: 'Monitoring Table',
+                  menus: <PlatformMenuItem>[
+                    PlatformMenuItemGroup(
+                      members: <PlatformMenuItem>[
+                        PlatformMenu(
+                          label: 'Columns',
+                          menus: <PlatformMenuItem>[
+                            PlatformMenuItemGroup(
+                              members: <PlatformMenuItem>[
+                                for (final id in MonitoringTable.allColumnIds)
+                                  PlatformMenuItem(
+                                    label:
+                                        '${visibleColumns.contains(id) ? '✓ ' : '   '}'
+                                        '${MonitoringTable.labelFor(id)}',
+                                    onSelected: () {
+                                      final next =
+                                          MonitoringTable.toggledColumn(
+                                            monitoringColumns,
+                                            id,
+                                          );
+                                      if (next != null) {
+                                        monitoringView.setColumns(next);
+                                      }
+                                    },
+                                  ),
+                              ],
+                            ),
+                            PlatformMenuItemGroup(
+                              members: <PlatformMenuItem>[
+                                PlatformMenuItem(
+                                  label: 'Show all columns',
+                                  onSelected: () => monitoringView.setColumns(
+                                    MonitoringTable.showAllColumns,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        PlatformMenu(
+                          label: 'Presets',
+                          menus: <PlatformMenuItem>[
+                            for (final entry in MonitoringTable.presets.entries)
+                              PlatformMenuItem(
+                                label: entry.key,
+                                onSelected: () =>
+                                    monitoringView.setColumns(entry.value),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    PlatformMenuItemGroup(
+                      members: <PlatformMenuItem>[
+                        PlatformMenu(
+                          label: 'Row density',
+                          menus: <PlatformMenuItem>[
+                            for (final d in MonitoringDensity.values)
+                              PlatformMenuItem(
+                                label:
+                                    '${monitoringDensity == d ? '✓ ' : '   '}'
+                                    '${d.label}',
+                                onSelected: () =>
+                                    settingsNotifier.setMonitoringDensity(d),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    PlatformMenuItemGroup(
+                      members: <PlatformMenuItem>[
+                        PlatformMenuItem(
+                          label: monitoringFitToWidth
+                              ? '✓ Fit columns to window'
+                              : '   Fit columns to window',
+                          onSelected: () => settingsNotifier
+                              .setMonitoringFitToWidth(!monitoringFitToWidth),
+                        ),
+                        PlatformMenuItem(
+                          label: monitoringGroupBy
+                              ? '✓ Merge into groups'
+                              : '   Merge into groups',
+                          onSelected: () => monitoringView.setGroupByGroup(
+                            !monitoringGroupBy,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ],
         ),
 
@@ -336,17 +545,25 @@ class MacMenuBar extends ConsumerWidget {
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
                   label: 'Keyboard Shortcuts',
-                  onSelected: () {
-                    if (!context.mounted) return;
-                    showDialog(
-                      context: context,
-                      builder: (_) => const KeyboardShortcutsDialog(),
-                    );
-                  },
+                  onSelected: underDialog
+                      ? null
+                      : () {
+                          if (!context.mounted) return;
+                          showDialog(
+                            context: context,
+                            builder: (_) => const KeyboardShortcutsDialog(),
+                          );
+                        },
                 ),
                 PlatformMenuItem(
                   label: 'OSC Reference',
-                  onSelected: () => DocsService.openOscReference(),
+                  onSelected: () => DocsService.openOscReference(
+                    ref.read(commandPanelProvider),
+                  ),
+                ),
+                const PlatformMenuItem(
+                  label: 'Open Logs Folder',
+                  onSelected: AppLog.openFolder,
                 ),
               ],
             ),
