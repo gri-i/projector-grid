@@ -4,7 +4,9 @@
 
 # Projector Grid
 
-**Control and monitor a whole wall of projectors from one window, on Windows and macOS. Built for Panasonic projectors. Free and open source.**
+**Control and monitor a whole wall of projectors from one window, on Windows and macOS. Built for Panasonic and Christie projectors. Free and open source.**
+
+> **Fork of [zap-syr/projector-grid](https://github.com/zap-syr/projector-grid):** Based on **Projector Grid 2.1**, extended with multi-driver **Christie** support (HTTP API + Twist editor), **Panasonic** active lamp / PJLink / 4-lamp QUAD extensions, live signal resolution on canvas cards, and a startup **Projects** screen. See [What's added in this fork](#whats-added-in-this-fork).
 
 [![Release](https://img.shields.io/github/v/release/zap-syr/projector-grid)](https://github.com/zap-syr/projector-grid/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/zap-syr/projector-grid/total)](https://github.com/zap-syr/projector-grid/releases)
@@ -27,6 +29,21 @@
 > **What's new in 2.1:** **Free Grid** warp editing, **Projector Network Setup** to find and set up new projectors, Brightness Control for several projectors at once, an **Arrange** menu, **Confirmations** settings, keyboard shortcuts on the Web Access page and updates installed from the app. See the [changelog](CHANGELOG.md).
 >
 > **2.0** brought a full redesign, **telemetry alerts** with desktop notifications and sound, **Web Access** for phones and tablets, **Alignment mode**, **Edge Blending**, a new Monitoring view and daily log files.
+
+## What's added in this fork
+
+Built on top of upstream **2.1**, this fork (`gri-i/projector-grid`, integrating features from `staspopov`) adds:
+
+- **Multi-driver architecture & Christie support** (HTTP API on port `80`, brand persisted in `.pgrid` project files):
+  - **Discovery & setup:** Christie network scan and brand-aware defaults in Add / Edit Projector (`user`/`user` on port `80` for Christie, `admin1`/`panasonic` on port `1024` for Panasonic).
+  - **Christie Control Bar** (styled to match the 2.1 Control Bar with `General`, `Lens`, `Light`, and `Settings` tabs): Power, Shutter, OSD, live Input (`SIN`) & Test Patterns (`ITP`), Master brightness (`LAS+POWR` / `LPP`), 3-speed Lens shift / Focus / Zoom with Home, Calibration & Motor Lock, **LiteLOC / Manual RGB** laser color sliders (`LAS+MODE`, `LAS+REDP`/`GRNP`/`BLUP`), lamp settings (`MMM+LAMP`), firmware menu dialogs (`Image`, `Color`, `Laser`, `Geometry`, `Convergence`, `System`), static IPv4 configuration, Factory Reset, and Christie Web UI launcher.
+  - **Christie Twist Editor** (`Tools → Christie Twist Editor…` and inside Geometry): edit control grids, preview warps, import/export `.twistx` and `.c4tw` files, and upload/activate warp maps on the projector.
+  - **Mixed-brand selection:** common Power/Shutter controls remain available when Panasonic and Christie projectors are selected together.
+- **Panasonic extensions:**
+  - **Active lamp indicators:** `QLS` telemetry polling and 4-dot active lamp indicators in the projector card header for lamp-based Panasonic models.
+  - **PJLink & 4-lamp QUAD tools:** fixed PJLink MD5 authentication (`challenge + password`), PJLink error diagnostics, `Tools → Panasonic PJLink Inputs…`, and `Tools → Start 4 Lamps / Finish Reset…` (with Web OSD support).
+- **Canvas card signal line:** live input signal / resolution (`1920×1080 · 60 Hz`, `No signal`, `Unknown`) with status dot at the bottom of every projector card on the canvas.
+- **Projects screen & pinned startup project:** start from a **Projects** screen (`New Project`, `Open File…`, `Recent Projects`, pin a `.pgrid` file to open automatically on startup), plus `File → Projects…` and a `Startup` section in Preferences.
 
 ## 1. Set up the rig
 
@@ -144,7 +161,8 @@ Every Event log line is also written to a daily file, kept for 14 days and ready
 
 ## Supported projectors
 
-Projector Grid talks to projectors over NTCONTROL, the control protocol built into most Panasonic projectors, so there is no list of models to check: if your projector can be controlled over the network, it works.
+- **Panasonic** — talks over **NTCONTROL** (TCP port `1024`) and **PJLink** (TCP port `4352`), compatible with network-enabled Panasonic lamp and laser models (including 4-lamp QUAD models).
+- **Christie** — talks over Christie's **HTTP API** (port `80`), supporting discovery, telemetry, LiteLOC / Manual RGB, lens motors, firmware menu dialogs, network/reset settings, and **Twist** warp maps (`.twistx` / `.c4tw`).
 
 > **Tip:** a command doesn't work on your model? [Open an issue](https://github.com/zap-syr/projector-grid/issues/new) with the model and the command. Most commands are shared across Panasonic models, so these reports help everyone.
 
@@ -167,4 +185,4 @@ GNU GPL v3. If Projector Grid saves you time on a show, you can [support it on G
 
 ## Disclaimer
 
-Projector Grid is an independent project. It is not affiliated with, endorsed or sponsored by Panasonic. Panasonic and the product names mentioned here are trademarks of their respective owners.
+Projector Grid is an independent project. It is not affiliated with, endorsed or sponsored by Panasonic or Christie. Panasonic, Christie, and the product names mentioned here are trademarks of their respective owners.
