@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 
 import '../../features/workspace/domain/warp_codec.dart';
 import 'panasonic_inputs.dart';
+import 'panasonic_model.dart';
 import 'projector_probe_result.dart';
 
 export 'projector_probe_result.dart';
@@ -502,6 +503,7 @@ class PanasonicProtocolService {
       ('acVoltage', 'QVX:VMOI2'),
       ('errors', 'QVX:ERRS2'),
       ('testPattern', 'QTS'),
+      if (!isPanasonicLaserModel(modelResponse)) ('_qls', 'QLS'),
     ];
     final results = await _runBounded<String>([
       for (final (_, cmd) in queries)
@@ -531,9 +533,25 @@ class PanasonicProtocolService {
     for (var i = 0; i < queries.length; i++) {
       telemetry[queries[i].$1] = valueOrNull(results[i]);
     }
+    if (telemetry.remove('_qls') case final String qls) {
+      telemetry['activeLamps'] = activeLampCount(qls);
+    }
 
     final status = isProtected ? ProbeResult.online : ProbeResult.unprotected;
     return (status, telemetry);
+  }
+
+  /// Panasonic QLS encodes the active lamp combination as a number.
+  static int activeLampCount(String value) {
+    final normalized = value.replaceFirst(RegExp(r'^QLS='), '').trim();
+    return switch (normalized) {
+      '1' => 4,
+      '2' || '3' => 2,
+      '4' || '5' || '6' || '7' => 3,
+      '8' || '9' || '10' || '11' => 1,
+      '0' => 0,
+      _ => -1,
+    };
   }
 
   Future<ProbeResult> probeProjectorStatus(

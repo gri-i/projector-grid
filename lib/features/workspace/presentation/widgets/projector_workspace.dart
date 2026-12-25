@@ -28,6 +28,7 @@ import 'edit_projector_dialog.dart';
 import 'color_correction_dialog.dart';
 import 'brightness/multi_brightness_dialog.dart';
 import 'brightness_control_dialog.dart';
+import 'christie_controls.dart';
 import 'edge_blending/edge_blending_dialog.dart';
 import 'geometry_correction_dialog.dart';
 import 'manage_groups_dialog.dart';
@@ -1376,12 +1377,35 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 showDialog(
                                                   context: context,
                                                   builder: (_) =>
-                                                      ColorCorrectionDialog(
-                                                        node: node,
-                                                      ),
+                                                      node.brand ==
+                                                          ProjectorBrand
+                                                              .christie
+                                                      ? ChristieMenuDialog(
+                                                          node: node,
+                                                          code: 'MMM+CAXY',
+                                                          title:
+                                                              'Color correction',
+                                                        )
+                                                      : ColorCorrectionDialog(
+                                                          node: node,
+                                                        ),
                                                 );
                                               },
                                               onBrightnessControl: () {
+                                                if (node.brand ==
+                                                    ProjectorBrand.christie) {
+                                                  showDialog(
+                                                    context: context,
+                                                    builder: (_) =>
+                                                        ChristieMenuDialog(
+                                                          node: node,
+                                                          code: 'MMM+LGHT',
+                                                          title:
+                                                              'Laser / brightness',
+                                                        ),
+                                                  );
+                                                  return;
+                                                }
                                                 final targets =
                                                     brightnessTargets(
                                                       node,
@@ -1406,9 +1430,17 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 showDialog(
                                                   context: context,
                                                   builder: (_) =>
-                                                      GeometryCorrectionDialog(
-                                                        node: node,
-                                                      ),
+                                                      node.brand ==
+                                                          ProjectorBrand
+                                                              .christie
+                                                      ? ChristieMenuDialog(
+                                                          node: node,
+                                                          code: 'MMM+GEOM',
+                                                          title: 'Geometry',
+                                                        )
+                                                      : GeometryCorrectionDialog(
+                                                          node: node,
+                                                        ),
                                                 );
                                               },
                                               onEdgeBlending: () {

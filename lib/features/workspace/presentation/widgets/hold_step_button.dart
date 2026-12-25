@@ -12,11 +12,13 @@ class HoldStepButton extends StatefulWidget {
     required this.enabled,
     required this.onStep,
     required this.child,
+    this.borderRadius = 6,
   });
   final String label;
   final bool enabled;
   final Future<bool> Function() onStep;
   final Widget child;
+  final double borderRadius;
   @override
   State<HoldStepButton> createState() => _HoldStepButtonState();
 }
@@ -143,15 +145,12 @@ class _HoldStepButtonState extends State<HoldStepButton>
             child: Container(
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(widget.borderRadius),
                 color: _pressed
                     ? Theme.of(context).colorScheme.primaryContainer
                     : Colors.transparent,
               ),
-              child: Opacity(
-                opacity: widget.enabled ? 1 : .3,
-                child: widget.child,
-              ),
+              child: widget.child,
             ),
           ),
         ),

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:projector_grid/app/app.dart';
+import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/app_settings_provider.dart';
@@ -15,6 +16,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/workspa
 import 'package:projector_grid/features/workspace/presentation/screens/projects_screen.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/add_projector_dialog.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/christie_control_panel.dart';
+import 'package:projector_grid/features/workspace/presentation/widgets/control_bar/control_bar_parts.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/edit_projector_dialog.dart';
 
 import '../helpers/app_harness.dart';
@@ -180,6 +182,25 @@ void main() {
     container.read(selectionProvider.notifier).set({'c1'});
     await tester.pumpAndSettle();
     expect(find.byType(ChristieControlBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('christie-control-tabs')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(ChristieControlBar),
+        matching: find.byType(ControlBarCard),
+      ),
+      findsWidgets,
+    );
+
+    for (final tab in ['Lens', 'Light', 'Settings', 'General']) {
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('christie-control-tabs')),
+          matching: find.text(tab),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
 
     container.read(selectionProvider.notifier).set({'c1', 'p1'});
     await tester.pumpAndSettle();
@@ -269,5 +290,16 @@ void main() {
     expect(AppSettings.isLocalProject(valid), isTrue);
     expect(AppSettings.isLocalProject('relative.pgrid'), isFalse);
     expect(AppSettings.isLocalProject(r'\\server\share\rig.pgrid'), isFalse);
+  });
+
+  test('PanasonicProtocolService.activeLampCount parses QLS values', () {
+    expect(PanasonicProtocolService.activeLampCount('0'), 0);
+    expect(PanasonicProtocolService.activeLampCount('1'), 4);
+    expect(PanasonicProtocolService.activeLampCount('2'), 2);
+    expect(PanasonicProtocolService.activeLampCount('3'), 2);
+    expect(PanasonicProtocolService.activeLampCount('4'), 3);
+    expect(PanasonicProtocolService.activeLampCount('8'), 1);
+    expect(PanasonicProtocolService.activeLampCount('QLS=1'), 4);
+    expect(PanasonicProtocolService.activeLampCount('ER401'), -1);
   });
 }

@@ -370,4 +370,70 @@ void main() {
     );
     expect(find.text('Quick status'), findsOneWidget);
   });
+
+  group('signal line and active lamp dots', () {
+    testWidgets('shows formatted video resolution in bottom signal line', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _node().copyWith(signal: '1920x1080 60Hz', activeLamps: 2),
+        group: _group,
+      );
+      expect(find.byKey(const ValueKey('card-signal')), findsOneWidget);
+      expect(find.text('1920×1080 · 60 Hz'), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-lamp-dots')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shows No signal when powered on without signal', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _node(power: PowerStatus.on).copyWith(signal: 'NO SIGNAL'),
+      );
+      expect(find.text('No signal'), findsOneWidget);
+      expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
+    });
+
+    testWidgets('lamp dots light up for activeLamps and hide for laser/Christie', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _node().copyWith(name: 'PT-DZ21K', activeLamps: 3),
+      );
+      final dots = tester
+          .widget<Row>(find.byKey(const ValueKey('card-lamp-dots')))
+          .children
+          .cast<Container>()
+          .toList();
+      expect(dots, hasLength(4));
+      final context = cardContext(tester);
+      final warn = AppStatusColors.of(context).warning;
+      expect((dots[0].decoration! as BoxDecoration).color, warn);
+      expect((dots[1].decoration! as BoxDecoration).color, warn);
+      expect((dots[2].decoration! as BoxDecoration).color, warn);
+      expect((dots[3].decoration! as BoxDecoration).color, isNot(warn));
+
+      // Panasonic laser hides lamp dots even if activeLamps >= 0.
+      await pump(
+        tester,
+        _node().copyWith(name: 'PT-RZ21K', activeLamps: 4),
+      );
+      expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
+
+      // Christie hides Panasonic lamp dots.
+      await pump(
+        tester,
+        _node().copyWith(
+          name: 'Griffyn 4K35-RGB',
+          brand: ProjectorBrand.christie,
+          activeLamps: 4,
+        ),
+      );
+      expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
+    });
+  });
 }

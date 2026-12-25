@@ -861,6 +861,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           exhaustTemp: exhaust,
           acVoltage: voltage,
           errors: errors,
+          activeLamps: (telemetry['activeLamps'] as int?) ?? n.activeLamps,
           testPattern:
               parseTestPattern(telemetry['testPattern'] as String?) ??
               n.testPattern,

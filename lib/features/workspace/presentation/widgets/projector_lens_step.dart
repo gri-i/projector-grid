@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
+import '../../../../core/theme/app_theme.dart';
+import 'control_bar/control_bar_parts.dart';
 import 'hold_step_button.dart';
 
 class ProjectorLensStep extends StatelessWidget {
@@ -11,6 +13,7 @@ class ProjectorLensStep extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onStep,
+    this.size = 38,
   });
 
   final String direction;
@@ -18,24 +21,40 @@ class ProjectorLensStep extends StatelessWidget {
   final String label;
   final bool enabled;
   final Future<bool> Function() onStep;
+  final double size;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 40,
-    height: 36,
-    child: HoldStepButton(
-      label: label,
-      enabled: enabled,
-      onStep: onStep,
-      child: SvgPicture.asset(
-        'assets/icons/lens_shift/${direction}_$speed.svg',
-        width: 24,
-        height: 24,
-        colorFilter: ColorFilter.mode(
-          Theme.of(context).colorScheme.onSurface,
-          BlendMode.srcIn,
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final t = AppText.of(context);
+    final borderColor = enabled
+        ? cs.outline.withValues(alpha: 0.6)
+        : commandDisabledBorderColor(cs);
+    return SizedBox.square(
+      dimension: size,
+      child: HoldStepButton(
+        label: label,
+        enabled: enabled,
+        onStep: onStep,
+        borderRadius: size / 2,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: borderColor),
+          ),
+          child: Center(
+            child: SvgPicture.asset(
+              'assets/icons/lens_shift/${direction}_$speed.svg',
+              width: 20,
+              height: 20,
+              colorFilter: ColorFilter.mode(
+                enabled ? t.primary : t.disabled,
+                BlendMode.srcIn,
+              ),
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

@@ -1,20 +1,27 @@
-import 'projector_pattern_grid.dart';
-import 'projector_control_style.dart';
-import 'confirm_projector_command.dart';
-
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/theme/app_theme.dart';
+import '../../domain/panel_item_face.dart';
 import '../../domain/projector_node.dart';
 import '../providers/workspace_provider.dart';
 import 'christie_controls.dart';
-import 'projector_lens_step.dart';
 import 'christie_settings_dialog.dart';
+import 'common/app_dropdown.dart';
+import 'common/segmented_tabs.dart';
+import 'common/status_pill.dart';
+import 'confirm_projector_command.dart';
+import 'control_bar/control_bar_parts.dart';
+import 'control_bar/control_bar_scroll.dart';
+import 'control_bar/control_bar_tab_row.dart' show PanelRoundButton;
+import 'projector_lens_step.dart';
+import 'projector_pattern_grid.dart';
 
-/// The compact operator panel. Firmware-specific editors stay in dialogs.
+/// Compact Christie operator panel styled to match the Control Bar's card
+/// layout. Firmware-specific editors remain in dialogs.
 class ChristieControlBar extends ConsumerStatefulWidget {
   const ChristieControlBar({super.key, required this.nodes});
   final List<ProjectorNode> nodes;
@@ -42,12 +49,14 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
     'LCB',
     'LCB+LOCK',
   ];
+
   final Map<String, Map<String, dynamic>> _controls = {};
   final Map<String, Map<String, Map<String, dynamic>>> _capabilities = {};
   String? _targetId;
   String? _message;
   String? _groupFailure;
   int _generation = 0;
+  int _tabIndex = 0;
   late final int _session;
   Timer? _selectionLoad;
   bool _motionInFlight = false;
@@ -58,14 +67,17 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
 
   bool get _mixed =>
       widget.nodes.any((n) => n.brand != ProjectorBrand.christie);
+
   ProjectorNode? get _target => _mixed
       ? null
       : widget.nodes.where((n) => n.id == _targetId).firstOrNull ??
             widget.nodes.where(_online).firstOrNull ??
             widget.nodes.firstOrNull;
+
   bool _online(ProjectorNode node) =>
       node.connectionStatus == ConnectionStatus.connected ||
       node.connectionStatus == ConnectionStatus.unprotected;
+
   bool _enabled(String code) =>
       !_busy &&
       !_loading &&
@@ -295,270 +307,309 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final node = _target;
-    return Container(
-      width: 320,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          left: BorderSide(color: theme.dividerColor.withValues(alpha: .2)),
-        ),
-      ),
-      child: DefaultTabController(
-        length: 4,
-        child: Column(
-          children: [
-            ProjectorControlHeader(
-              brand: _mixed ? 'Panasonic + Christie' : 'Christie',
-              count: widget.nodes.length,
-              trailing: IconButton(
-                tooltip: 'Refresh settings',
-                onPressed: _loading || _busy
-                    ? null
-                    : () => setState(() {
-                        _load();
-                      }),
-                icon: const Icon(Icons.refresh, size: 20),
-              ),
+    final cs = Theme.of(context).colorScheme;
+    final t = AppText.of(context);
+    final sc = AppStatusColors.of(context);
+
+    if (_mixed) {
+      return ControlBarScroll(
+        children: [
+          _commonPowerCard(),
+          ControlBarCard(
+            icon: Icons.info_outline,
+            title: 'Mixed brands selected',
+            child: Text(
+              'Common Power and Shutter commands apply to all selected projectors. '
+              'Select Panasonic or Christie projectors separately for brand-specific controls.',
+              style: t.description,
             ),
-            if (!_mixed && node != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: widget.nodes.length == 1
-                    ? Row(
-                        children: [
-                          Icon(
-                            Icons.circle,
-                            size: 7,
-                            color: _online(node) ? Colors.green : Colors.grey,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '${node.name}\n${node.ipAddress}',
-                              style: theme.textTheme.bodySmall,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      )
-                    : DropdownButtonFormField<String>(
-                        key: ValueKey(node.id),
-                        initialValue: node.id,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Readings / individual settings',
-                          isDense: true,
-                          border: OutlineInputBorder(),
-                        ),
-                        items: widget.nodes
-                            .map(
-                              (n) => DropdownMenuItem(
-                                value: n.id,
-                                child: Text(
-                                  '${n.name} · ${n.ipAddress}',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: _busy
-                            ? null
-                            : (id) => setState(() {
-                                _targetId = id;
-                                _load();
-                              }),
-                      ),
-              ),
-            if (_loading || _busy)
-              const LinearProgressIndicator(minHeight: 2)
-            else
-              const SizedBox(height: 2),
-            if (_message != null)
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(
-                  _message!,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
-            if (_mixed)
-              Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
+          ),
+        ],
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            ControlBarMetrics.gutter,
+            10,
+            ControlBarMetrics.gutter,
+            0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              if (node != null)
+                Row(
                   children: [
-                    ..._commonControls(),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Common commands for all selected projectors. Select one brand for other controls.',
-                      style: TextStyle(fontSize: 12),
+                    if (widget.nodes.length == 1) ...[
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _online(node) ? sc.success : t.tertiary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              node.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.body.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              node.ipAddress,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.monoSmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else
+                      Expanded(
+                        child: AppDropdown<String>(
+                          value: node.id,
+                          height: ControlBarMetrics.commandButtonHeight,
+                          radius: commandButtonRadius,
+                          valueInset: pillDropdownValueInset,
+                          semanticLabel: 'Readings / individual settings',
+                          items: [
+                            for (final n in widget.nodes)
+                              AppDropdownItem(
+                                value: n.id,
+                                label: '${n.name} · ${n.ipAddress}',
+                              ),
+                          ],
+                          onChanged: _busy
+                              ? null
+                              : (id) => setState(() {
+                                  _targetId = id;
+                                  _load();
+                                }),
+                        ),
+                      ),
+                    const SizedBox(width: 8),
+                    PanelRoundButton(
+                      icon: Icons.refresh,
+                      tooltip: 'Refresh settings',
+                      onPressed: _loading || _busy
+                          ? null
+                          : () => setState(() {
+                              _load();
+                            }),
                     ),
                   ],
                 ),
-              )
-            else ...[
-              Container(
-                height: 38,
-                color: theme.colorScheme.surfaceContainerHighest,
-                child: const TabBar(
-                  labelPadding: EdgeInsets.zero,
-                  tabs: [
-                    Tab(text: 'General'),
-                    Tab(text: 'Lens'),
-                    Tab(text: 'Light'),
-                    Tab(text: 'Settings'),
-                  ],
-                ),
+              SegmentedTabs<int>(
+                key: const ValueKey('christie-control-tabs'),
+                dense: true,
+                selected: _tabIndex,
+                onChanged: (i) => setState(() => _tabIndex = i),
+                tabs: const [
+                  SegmentedTab(value: 0, label: 'General'),
+                  SegmentedTab(value: 1, label: 'Lens'),
+                  SegmentedTab(value: 2, label: 'Light'),
+                  SegmentedTab(value: 3, label: 'Settings'),
+                ],
               ),
-              Expanded(
-                child: TabBarView(
-                  children: [_main(), _lens(), _light(), _settings()],
+              if (_loading || _busy)
+                const LinearProgressIndicator(minHeight: 2)
+              else
+                const SizedBox(height: 2),
+              if (_message != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cs.error.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: cs.error.withValues(alpha: 0.35)),
+                  ),
+                  child: Text(
+                    _message!,
+                    style: t.caption.copyWith(color: cs.error),
+                  ),
                 ),
-              ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _heading(String title, IconData icon, {String? trailing}) =>
-      ProjectorControlSection(title, icon, trailing: trailing);
-
-  Widget _pair(Widget left, Widget right) => Row(
-    children: [
-      Expanded(child: left),
-      const SizedBox(width: 8),
-      Expanded(child: right),
-    ],
-  );
-
-  Widget _button(
-    String label,
-    IconData icon,
-    VoidCallback? action, {
-    bool active = false,
-  }) => ProjectorControlButton(label, icon, action, active: active);
-
-  List<Widget> _commonControls() {
-    final ready = !_busy && widget.nodes.any(_online);
-    final powerOn = widget.nodes.every(
-      (n) => n.powerStatus == PowerStatus.on && _online(n),
-    );
-    final standby = widget.nodes.every(
-      (n) => n.powerStatus == PowerStatus.standby && _online(n),
-    );
-    final shutterOpen = widget.nodes.every(
-      (n) => n.shutterStatus == ShutterStatus.open && _online(n),
-    );
-    final shutterClosed = widget.nodes.every(
-      (n) => n.shutterStatus == ShutterStatus.closed && _online(n),
-    );
-    return [
-      _heading(
-        'Power',
-        Icons.power_settings_new,
-        trailing: widget.nodes.length > 1
-            ? 'All selected'
-            : _target?.powerStatus.label,
-      ),
-      _pair(
-        _button(
-          'On',
-          Icons.power_settings_new,
-          ready ? () => _common('PON') : null,
-          active: powerOn,
-        ),
-        _button(
-          'Standby',
-          Icons.power_settings_new,
-          ready ? () => _common('POF') : null,
-          active: standby,
-        ),
-      ),
-      _heading(
-        'Shutter',
-        Icons.camera,
-        trailing: widget.nodes.length > 1 ? 'All selected' : null,
-      ),
-      _pair(
-        _button(
-          'Open',
-          Icons.visibility_outlined,
-          ready ? () => _common('OSH:0') : null,
-          active: shutterOpen,
-        ),
-        _button(
-          'Close',
-          Icons.visibility_off_outlined,
-          ready ? () => _common('OSH:1') : null,
-          active: shutterClosed,
-        ),
-      ),
-    ];
-  }
-
-  Widget _main() => ListView(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-    children: [
-      ..._commonControls(),
-      if (widget.nodes.length > 1)
-        Padding(
-          padding: const EdgeInsets.only(top: 14),
-          child: Text(
-            'Commands → all ${widget.nodes.length} selected',
-            style: const TextStyle(fontSize: 11),
           ),
         ),
-      _heading('OSD', Icons.menu_open),
-      _pair(
-        _button(
-          'Show',
-          Icons.subtitles_outlined,
-          _enabled('OSD') ? () => _set('OSD', true) : null,
-          active: _controls['OSD']?['value'] == true,
+        Expanded(
+          child: IndexedStack(
+            index: _tabIndex,
+            children: [_main(), _lens(), _light(), _settings()],
+          ),
         ),
-        _button(
-          'Hide',
-          Icons.subtitles_off_outlined,
-          _enabled('OSD') ? () => _set('OSD', false) : null,
-          active: _controls['OSD']?['value'] == false,
-        ),
+      ],
+    );
+  }
+
+  Widget _commonPowerCard({bool includeOsd = false}) {
+    final onColor = AppStatusColors.of(context).success;
+    final offColor = Theme.of(context).colorScheme.error;
+    final t = AppText.of(context);
+    final ready = !_busy && widget.nodes.any(_online);
+    final powerOn =
+        widget.nodes.isNotEmpty &&
+        widget.nodes.every(
+          (n) => n.powerStatus == PowerStatus.on && _online(n),
+        );
+    final standby =
+        widget.nodes.isNotEmpty &&
+        widget.nodes.every(
+          (n) => n.powerStatus == PowerStatus.standby && _online(n),
+        );
+    final shutterOpen =
+        widget.nodes.isNotEmpty &&
+        widget.nodes.every(
+          (n) => n.shutterStatus == ShutterStatus.open && _online(n),
+        );
+    final shutterClosed =
+        widget.nodes.isNotEmpty &&
+        widget.nodes.every(
+          (n) => n.shutterStatus == ShutterStatus.closed && _online(n),
+        );
+    final osdOn = _controls['OSD']?['value'] == true;
+    final osdOff = _controls['OSD']?['value'] == false;
+
+    Widget rowBtn({
+      required String label,
+      required IconData icon,
+      required Color iconColor,
+      required VoidCallback? onPressed,
+      bool active = false,
+    }) => CommandButton(
+      label: label,
+      icon: icon,
+      iconColor: iconColor,
+      alignStart: true,
+      mark: active ? PanelButtonMark.current : null,
+      onPressed: onPressed,
+    );
+
+    return ControlBarCard(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ControlBarMetrics.cardPadding,
       ),
-      _heading('Input', Icons.input),
-      _input(),
-      if (_target != null)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Text(
-            'Selected input: ${_target!.input}\n${_online(_target!) ? _target!.signal : 'SIGNAL UNKNOWN'}',
-            style: TextStyle(
-              fontSize: 12,
-              color: !_online(_target!) || _target!.signal == 'SIGNAL UNKNOWN'
-                  ? Colors.orangeAccent
-                  : _target!.powerStatus == PowerStatus.on &&
-                        (_target!.signal == 'NO SIGNAL' ||
-                            _target!.signal.startsWith('PARTIAL SIGNAL'))
-                  ? Colors.redAccent
-                  : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          CommandRow(
+            label: 'Power',
+            first: rowBtn(
+              label: 'On',
+              icon: Icons.power_settings_new,
+              iconColor: onColor,
+              active: powerOn,
+              onPressed: ready ? () => _common('PON') : null,
+            ),
+            second: rowBtn(
+              label: 'Standby',
+              icon: Icons.bedtime_outlined,
+              iconColor: offColor,
+              active: standby,
+              onPressed: ready ? () => _common('POF') : null,
             ),
           ),
-        ),
-      _heading(
-        'Master brightness',
-        Icons.light_mode_outlined,
-        trailing: _laserLabel,
+          const CardRowDivider(),
+          CommandRow(
+            label: 'Shutter',
+            first: rowBtn(
+              label: 'Open',
+              icon: Icons.visibility_outlined,
+              iconColor: onColor,
+              active: shutterOpen,
+              onPressed: ready ? () => _common('OSH:0') : null,
+            ),
+            second: rowBtn(
+              label: 'Close',
+              icon: Icons.visibility_off_outlined,
+              iconColor: offColor,
+              active: shutterClosed,
+              onPressed: ready ? () => _common('OSH:1') : null,
+            ),
+          ),
+          if (includeOsd) ...[
+            const CardRowDivider(),
+            CommandRow(
+              label: 'OSD',
+              first: rowBtn(
+                label: 'Show',
+                icon: Icons.subtitles_outlined,
+                iconColor: onColor,
+                active: osdOn,
+                onPressed: _enabled('OSD') ? () => _set('OSD', true) : null,
+              ),
+              second: rowBtn(
+                label: 'Hide',
+                icon: Icons.subtitles_off_outlined,
+                iconColor: offColor,
+                active: osdOff,
+                onPressed: _enabled('OSD') ? () => _set('OSD', false) : null,
+              ),
+            ),
+          ],
+          if (widget.nodes.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                'Commands → all ${widget.nodes.length} selected',
+                style: t.caption,
+              ),
+            ),
+        ],
       ),
-      _laser(),
-      _heading('Test pattern', Icons.grid_4x4),
-      _patterns(),
-    ],
-  );
+    );
+  }
+
+  Widget _main() {
+    final t = AppText.of(context);
+    final node = _target;
+    return ControlBarScroll(
+      children: [
+        _commonPowerCard(includeOsd: true),
+        ControlBarCard(
+          icon: Icons.input,
+          title: 'Input',
+          trailing: node == null ? null : SignalPill(node: node),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              _input(),
+              if (node != null)
+                Text('Selected input: ${node.input}', style: t.description),
+            ],
+          ),
+        ),
+        ControlBarCard(
+          icon: Icons.light_mode_outlined,
+          title: 'Master brightness',
+          trailing: Text(_laserLabel ?? '—', style: t.monoSmall),
+          child: _laser(),
+        ),
+        ControlBarCard(
+          icon: Icons.grid_on,
+          title: 'Test pattern',
+          child: _patterns(),
+        ),
+      ],
+    );
+  }
 
   List<Map> _choices(String code) =>
       (_controls[code]?['list'] as List? ?? []).whereType<Map>().toList();
@@ -566,30 +617,29 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
   Widget _input() {
     final options = _choices('SIN');
     final value = _controls['SIN']?['value'];
-    return DropdownButtonFormField<Object>(
+    final enabledIds = {
+      for (final o in options)
+        if (o['enabled'] != false) o['idx'],
+    };
+    return AppDropdown<Object>(
       key: ValueKey('${_target?.id}:$value:${options.length}'),
-      initialValue: options.any((o) => o['idx'] == value) ? value : null,
-      isExpanded: true,
-      hint: const Text('No data', style: TextStyle(fontSize: 12)),
-      decoration: const InputDecoration(
-        isDense: true,
-        contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-        border: OutlineInputBorder(),
-      ),
-      items: options
-          .map(
-            (o) => DropdownMenuItem<Object>(
-              value: o['idx'],
-              enabled: o['enabled'] != false,
-              child: Text(
-                o['text']?.toString() ?? '${o['idx']}',
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-          )
-          .toList(),
-      onChanged: _enabled('SIN') ? (v) => _set('SIN', v) : null,
+      value: options.any((o) => o['idx'] == value) ? value : null,
+      hintText: 'No data',
+      height: ControlBarMetrics.commandButtonHeight,
+      radius: commandButtonRadius,
+      valueInset: pillDropdownValueInset,
+      items: [
+        for (final o in options)
+          AppDropdownItem<Object>(
+            value: o['idx'] as Object,
+            label: o['text']?.toString() ?? '${o['idx']}',
+          ),
+      ],
+      onChanged: _enabled('SIN')
+          ? (v) {
+              if (enabledIds.contains(v)) _set('SIN', v);
+            }
+          : null,
     );
   }
 
@@ -630,15 +680,13 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
             ),
           ),
         ),
-        SizedBox(
-          width: 44,
-          child: IconButton.filledTonal(
-            tooltip: 'Apply master brightness',
-            icon: const Icon(Icons.check, size: 18),
-            onPressed: _enabled(_powerCode) && _laserDraft != null
-                ? () => _set(_powerCode, _laserDraft!.round())
-                : null,
-          ),
+        const SizedBox(width: 8),
+        CommandButton(
+          label: 'Set',
+          tonal: true,
+          onPressed: _enabled(_powerCode) && _laserDraft != null
+              ? () => _set(_powerCode, _laserDraft!.round())
+              : null,
         ),
       ],
     );
@@ -660,102 +708,133 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
       );
 
   Widget _light() {
+    final t = AppText.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final sc = AppStatusColors.of(context);
     if (_lampProjector) {
-      return ListView(
-        padding: const EdgeInsets.all(16),
+      return ControlBarScroll(
         children: [
-          _heading(
-            'Lamp power',
-            Icons.lightbulb_outline,
-            trailing: _laserLabel,
-          ),
-          _laser(),
-          const SizedBox(height: 16),
-          const Text(
-            'Lamp settings apply to the reference projector. Available options are read from its firmware.',
-          ),
-          _button(
-            'Lamp settings / BrightSelect',
-            Icons.settings,
-            _busy || _loading
-                ? null
-                : () => _dialog('MMM+LAMP', 'Lamp settings'),
+          ControlBarCard(
+            icon: Icons.lightbulb_outline,
+            title: 'Lamp power',
+            trailing: Text(_laserLabel ?? '—', style: t.monoSmall),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 12,
+              children: [
+                _laser(),
+                Text(
+                  'Lamp settings apply to the reference projector. Available options are read from its firmware.',
+                  style: t.description,
+                ),
+                CommandButton(
+                  label: 'Lamp settings / BrightSelect',
+                  icon: Icons.settings_outlined,
+                  onPressed: _busy || _loading
+                      ? null
+                      : () => _dialog('MMM+LAMP', 'Lamp settings'),
+                ),
+              ],
+            ),
           ),
         ],
       );
     }
+
     final modes = widget.nodes
         .map((n) => _capabilities[n.id]?['LAS+MODE']?['value'])
         .toSet();
     final mode = modes.length == 1 ? modes.single : null;
-    final status = modes.length > 1
-        ? 'Mixed modes'
-        : mode == 3
-        ? 'LiteLOC enabled'
-        : mode == 1
-        ? 'Manual RGB'
-        : 'Mode unavailable';
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    final (statusLabel, statusColor) = switch ((modes.length > 1, mode)) {
+      (true, _) => ('Mixed', sc.warning),
+      (false, 3) => ('LiteLOC', sc.success),
+      (false, 1) => ('Manual RGB', cs.primary),
+      _ => ('Unavailable', t.tertiary),
+    };
+
+    return ControlBarScroll(
       children: [
-        _heading('Light output', Icons.light_mode_outlined),
-        Text(status, style: const TextStyle(fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        _pair(
-          _button(
-            'LiteLOC on',
-            Icons.auto_mode,
-            _modeAvailable(3) ? () => _set('LAS+MODE', 3) : null,
-            active: mode == 3,
-          ),
-          _button(
-            'Manual RGB',
-            Icons.tune,
-            _modeAvailable(1) ? () => _set('LAS+MODE', 1) : null,
-            active: mode == 1,
+        ControlBarCard(
+          icon: Icons.light_mode_outlined,
+          title: 'Light output',
+          trailing: StatusPill(label: statusLabel, color: statusColor, dot: true),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: CommandButton(
+                      label: 'LiteLOC on',
+                      icon: Icons.auto_mode,
+                      mark: mode == 3 ? PanelButtonMark.current : null,
+                      onPressed: _modeAvailable(3)
+                          ? () => _set('LAS+MODE', 3)
+                          : null,
+                    ),
+                  ),
+                  Expanded(
+                    child: CommandButton(
+                      label: 'Manual RGB',
+                      icon: Icons.tune,
+                      mark: mode == 1 ? PanelButtonMark.current : null,
+                      onPressed: _modeAvailable(1)
+                          ? () => _set('LAS+MODE', 1)
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+              if (widget.nodes.length > 1)
+                Text(
+                  'Commands → all ${widget.nodes.length} selected',
+                  style: t.caption,
+                ),
+              Text(
+                'LiteLOC automatically maintains light output and color. Manual RGB disables LiteLOC for individual color adjustment.',
+                style: t.description,
+              ),
+            ],
           ),
         ),
-        if (widget.nodes.length > 1)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Commands → all ${widget.nodes.length} selected',
-              style: const TextStyle(fontSize: 11),
-            ),
-          ),
-        const Padding(
-          padding: EdgeInsets.only(top: 10),
-          child: Text(
-            'LiteLOC automatically maintains light output and color. Manual RGB disables LiteLOC for individual color adjustment.',
-            style: TextStyle(fontSize: 11),
+        ControlBarCard(
+          icon: Icons.brightness_6,
+          title: 'Master brightness',
+          trailing: Text(_laserLabel ?? '—', style: t.monoSmall),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              _laser(),
+              Text(
+                'Master brightness scales all three color levels.',
+                style: t.description,
+              ),
+            ],
           ),
         ),
-        _heading(
-          'Master brightness',
-          Icons.brightness_6,
-          trailing: _laserLabel,
-        ),
-        _laser(),
-        const Text(
-          'Master brightness scales all three color levels.',
-          style: TextStyle(fontSize: 11),
-        ),
-        if (!_allManual)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: Text(
-              'Select Manual RGB on all selected projectors to edit color levels.',
-              style: TextStyle(fontSize: 11),
-            ),
-          ),
-        _rgb('LAS+REDP', 'Red', Colors.redAccent),
-        _rgb('LAS+GRNP', 'Green', Colors.greenAccent),
-        _rgb('LAS+BLUP', 'Blue', Colors.blueAccent),
-        const Padding(
-          padding: EdgeInsets.only(top: 8),
-          child: Text(
-            'Values are laser setpoints, not measured brightness. Each color is applied separately.',
-            style: TextStyle(fontSize: 11),
+        ControlBarCard(
+          icon: Icons.palette_outlined,
+          title: 'Color levels',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              if (!_allManual)
+                Text(
+                  'Select Manual RGB on all selected projectors to edit color levels.',
+                  style: t.description,
+                ),
+              _rgb('LAS+REDP', 'Red', Colors.redAccent),
+              _rgb('LAS+GRNP', 'Green', Colors.greenAccent),
+              _rgb('LAS+BLUP', 'Blue', Colors.blueAccent),
+              Text(
+                'Values are laser setpoints, not measured brightness. Each color is applied separately.',
+                style: t.caption,
+              ),
+            ],
           ),
         ),
       ],
@@ -763,6 +842,7 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
   }
 
   Widget _rgb(String code, String label, Color color) {
+    final t = AppText.of(context);
     final control = _controls[code];
     final min = (control?['min'] as num?)?.toDouble();
     final max = (control?['max'] as num?)?.toDouble();
@@ -774,19 +854,33 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 4,
       children: [
-        _heading(
-          label,
-          Icons.circle,
-          trailing: value == null
-              ? '—'
-              : '${(value / 10).toStringAsFixed(1)} %',
+        Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                label,
+                style: t.label,
+              ),
+            ),
+            Text(
+              value == null ? '—' : '${(value / 10).toStringAsFixed(1)} %',
+              style: t.monoSmall,
+            ),
+          ],
         ),
         Row(
           children: [
-            IconButton(
+            PanelRoundButton(
+              icon: Icons.remove,
               tooltip: '$label −0.1%',
-              icon: const Icon(Icons.remove, size: 18),
               onPressed: enabled && value > min ? () => draft(value - 1) : null,
             ),
             Expanded(
@@ -802,11 +896,12 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
                 onChanged: enabled ? draft : null,
               ),
             ),
-            IconButton(
+            PanelRoundButton(
+              icon: Icons.add,
               tooltip: '$label +0.1%',
-              icon: const Icon(Icons.add, size: 18),
               onPressed: enabled && value < max ? () => draft(value + 1) : null,
             ),
+            const SizedBox(width: 6),
             IconButton.filledTonal(
               tooltip: 'Apply $label',
               icon: const Icon(Icons.check, size: 18),
@@ -821,12 +916,10 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
   }
 
   Widget _patterns() {
+    final t = AppText.of(context);
     final choices = _choices('ITP');
     if (choices.isEmpty) {
-      return const Text(
-        'No patterns available',
-        style: TextStyle(fontSize: 12),
-      );
+      return Text('No patterns available', style: t.description);
     }
     // The firmware supplies the IDs, labels and availability. Icons illustrate
     // the documented pattern types; no label is used to construct a command.
@@ -907,102 +1000,158 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
     return Icon(fallback, size: 20);
   }
 
-  Widget _lens() => ListView(
-    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-    children: [
-      if (_target case final node?
-          when _online(node) && node.lensThrowRatio != null)
-        ProjectorControlSection(
-          'Throw ratio',
-          Icons.info_outline,
-          trailing: node.lensThrowRatio,
+  Widget _lens() {
+    final t = AppText.of(context);
+    final node = _target;
+    final locked = _allLocked(true);
+    final unlocked = _allLocked(false);
+
+    return ControlBarScroll(
+      children: [
+        ControlBarCard(
+          icon: Icons.open_with,
+          title: 'Lens',
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              PanelRoundButton(
+                icon: Icons.home_outlined,
+                tooltip: 'Home position',
+                onPressed: _enabled('LCB+HOME') ? _home : null,
+              ),
+              PanelRoundButton(
+                icon: locked ? Icons.lock : Icons.lock_open_outlined,
+                tooltip: locked ? 'Unlock lens motors' : 'Lock lens motors',
+                filled: locked,
+                onPressed: _enabled('LCB+LOCK')
+                    ? () => _set('LCB+LOCK', !locked)
+                    : null,
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (node != null && _online(node) && node.lensThrowRatio != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text('Throw ratio', style: t.description)),
+                      Text(node.lensThrowRatio!, style: t.monoSmall),
+                    ],
+                  ),
+                ),
+              Center(
+                child: Column(
+                  spacing: 5,
+                  children: [
+                    for (final speed in ['fast', 'normal', 'slow'])
+                      _arrow('up', speed, 'LVO', 1),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      spacing: 3,
+                      children: [
+                        for (final speed in ['fast', 'normal', 'slow'])
+                          _arrow('left', speed, 'LHO', -1),
+                        const SizedBox(width: 12),
+                        for (final speed in ['slow', 'normal', 'fast'])
+                          _arrow('right', speed, 'LHO', 1),
+                      ],
+                    ),
+                    for (final speed in ['slow', 'normal', 'fast'])
+                      _arrow('down', speed, 'LVO', -1),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Center(
+                child: Text(
+                  'H: ${_controls['LHO']?['value'] ?? '—'}    V: ${_controls['LVO']?['value'] ?? '—'}',
+                  style: t.monoSmall,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const CardRowDivider(),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(child: Text('Focus', style: t.body.copyWith(fontWeight: FontWeight.w500))),
+                  Text('${_controls['FCS']?['value'] ?? '—'}', style: t.monoSmall),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _adjustment('FCS', 'Focus'),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(child: Text('Zoom', style: t.body.copyWith(fontWeight: FontWeight.w500))),
+                  Text('${_controls['ZOM']?['value'] ?? '—'}', style: t.monoSmall),
+                ],
+              ),
+              const SizedBox(height: 8),
+              _adjustment('ZOM', 'Zoom'),
+              const SizedBox(height: 14),
+              const CardRowDivider(),
+              const SizedBox(height: 12),
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: CommandButton(
+                      label: 'Lock',
+                      icon: Icons.lock_outline,
+                      mark: locked ? PanelButtonMark.current : null,
+                      onPressed: _enabled('LCB+LOCK')
+                          ? () => _set('LCB+LOCK', true)
+                          : null,
+                    ),
+                  ),
+                  Expanded(
+                    child: CommandButton(
+                      label: 'Unlock',
+                      icon: Icons.lock_open,
+                      mark: unlocked ? PanelButtonMark.current : null,
+                      onPressed: _enabled('LCB+LOCK')
+                          ? () => _set('LCB+LOCK', false)
+                          : null,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(
+                    child: CommandButton(
+                      label: 'Calibration',
+                      icon: Icons.tune,
+                      onPressed: _enabled('LCB')
+                          ? () => _lensAction(
+                              'LCB',
+                              'Calibrate lenses?',
+                              'Calibrate',
+                            )
+                          : null,
+                    ),
+                  ),
+                  Expanded(
+                    child: CommandButton(
+                      label: 'Precise',
+                      icon: Icons.settings_outlined,
+                      onPressed: _busy ? null : () => _dialog('@lens', 'Lens'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-      _heading(
-        'Lens shift',
-        Icons.open_with,
-        trailing: widget.nodes.length > 1 ? 'All selected' : null,
-      ),
-      const Text(
-        'Fine / normal / coarse · hold to repeat',
-        style: TextStyle(fontSize: 11),
-      ),
-      const SizedBox(height: 12),
-      Center(
-        child: Column(
-          children: [
-            for (final speed in ['fast', 'normal', 'slow'])
-              _arrow('up', speed, 'LVO', 1),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (final speed in ['fast', 'normal', 'slow'])
-                  _arrow('left', speed, 'LHO', -1),
-                const SizedBox(width: 24),
-                for (final speed in ['slow', 'normal', 'fast'])
-                  _arrow('right', speed, 'LHO', 1),
-              ],
-            ),
-            for (final speed in ['slow', 'normal', 'fast'])
-              _arrow('down', speed, 'LVO', -1),
-          ],
-        ),
-      ),
-      Center(
-        child: Text(
-          'H: ${_controls['LHO']?['value'] ?? '—'}    V: ${_controls['LVO']?['value'] ?? '—'}',
-          style: const TextStyle(fontSize: 11),
-        ),
-      ),
-      _heading(
-        'Focus',
-        Icons.center_focus_strong,
-        trailing: '${_controls['FCS']?['value'] ?? '—'}',
-      ),
-      _adjustment('FCS', 'Focus'),
-      _heading(
-        'Zoom',
-        Icons.zoom_in,
-        trailing: '${_controls['ZOM']?['value'] ?? '—'}',
-      ),
-      _adjustment('ZOM', 'Zoom'),
-      const SizedBox(height: 18),
-      _pair(
-        _button(
-          'Home',
-          Icons.filter_center_focus,
-          _enabled('LCB+HOME') ? _home : null,
-        ),
-        _button(
-          'Calibration',
-          Icons.tune,
-          _enabled('LCB')
-              ? () => _lensAction('LCB', 'Calibrate lenses?', 'Calibrate')
-              : null,
-        ),
-      ),
-      _heading('Lens motors', Icons.lock_outline),
-      _pair(
-        _button(
-          'Lock',
-          Icons.lock_outline,
-          _enabled('LCB+LOCK') ? () => _set('LCB+LOCK', true) : null,
-          active: _allLocked(true),
-        ),
-        _button(
-          'Unlock',
-          Icons.lock_open,
-          _enabled('LCB+LOCK') ? () => _set('LCB+LOCK', false) : null,
-          active: _allLocked(false),
-        ),
-      ),
-      const SizedBox(height: 12),
-      _button(
-        'Precise values',
-        Icons.settings_outlined,
-        _busy ? null : () => _dialog('@lens', 'Lens'),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
   bool _allLocked(bool locked) =>
       widget.nodes.isNotEmpty &&
@@ -1011,13 +1160,14 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
       );
 
   Widget _adjustment(String code, String label) => Row(
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    mainAxisAlignment: MainAxisAlignment.center,
+    spacing: 3,
     children: [
       for (final speed in ['fast', 'normal', 'slow'])
-        _arrow('left', speed, code, -1, label: '$label decrease'),
-      const SizedBox(width: 24),
+        _arrow('left', speed, code, -1, label: '$label decrease', size: 36),
+      const SizedBox(width: 12),
       for (final speed in ['slow', 'normal', 'fast'])
-        _arrow('right', speed, code, 1, label: '$label increase'),
+        _arrow('right', speed, code, 1, label: '$label increase', size: 36),
     ],
   );
 
@@ -1027,6 +1177,7 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
     String code,
     int sign, {
     String? label,
+    double size = 38,
   }) {
     final step = switch (speed) {
       'slow' => 1,
@@ -1051,6 +1202,7 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
       direction: direction,
       speed: speed,
       label: '$name$suffix',
+      size: size,
       enabled: _enabled(code),
       onStep: () => _move(code, sign, step),
     );
@@ -1092,86 +1244,129 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
     }
   }
 
-  Widget _settings() => GridView.count(
-    padding: const EdgeInsets.all(16),
-    crossAxisCount: 2,
-    mainAxisSpacing: 10,
-    crossAxisSpacing: 10,
-    childAspectRatio: 1.25,
-    children: [
-      for (final entry in const [
-        ('Image', Icons.image_outlined, 'MMM+IMGS'),
-        ('Color', Icons.palette_outlined, 'MMM+CAXY'),
-        ('Laser', Icons.light_mode_outlined, 'MMM+LGHT'),
-        ('Geometry', Icons.grid_4x4, 'MMM+GEOM'),
-        ('Convergence', Icons.layers_outlined, 'MMM+CONF'),
-        ('System', Icons.settings_outlined, 'MMM+SETT'),
-        ('Change IP address', Icons.lan_outlined, '@network'),
-        ('Factory reset', Icons.restart_alt, '@reset'),
-        ('Orientation / inputs', Icons.screen_rotation, '@main'),
-        ('Web interface', Icons.open_in_browser, '@web'),
-      ])
-        OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.all(8),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          onPressed:
-              _busy ||
-                  ((entry.$3 == '@reset' || entry.$3 == '@network') &&
-                      (widget.nodes.length != 1 ||
-                          _target == null ||
-                          !_online(_target!)))
-              ? null
-              : () async {
-                  if (entry.$3 == '@reset' || entry.$3 == '@network') {
-                    final node = _target;
-                    if (node == null) return;
-                    await showDialog<void>(
-                      context: context,
-                      barrierDismissible: false,
-                      builder: (_) => ChristieSettingsDialog(
-                        node: node,
-                        reset: entry.$3 == '@reset',
-                      ),
-                    );
-                    if (mounted) {
-                      setState(() {
-                        _load();
-                      });
-                    }
-                  } else if (entry.$3 == '@web') {
-                    final node = _target;
-                    if (node != null) {
-                      try {
-                        await openChristieWeb(node);
-                      } catch (_) {
-                        if (mounted) {
-                          setState(
-                            () => _message = 'Could not open the browser',
-                          );
-                        }
-                      }
-                    }
-                  } else {
-                    await _dialog(entry.$3, entry.$1);
-                  }
-                },
+  Widget _settings() {
+    final cs = Theme.of(context).colorScheme;
+    final singleOnline =
+        widget.nodes.length == 1 && _target != null && _online(_target!);
+
+    Widget menuButton(String label, IconData icon, String code) => CommandButton(
+      label: label,
+      icon: icon,
+      alignStart: true,
+      tooltipWhenCut: true,
+      onPressed: _busy ? null : () => _dialog(code, label),
+    );
+
+    return ControlBarScroll(
+      children: [
+        ControlBarCard(
+          icon: Icons.tune,
+          title: 'Projector menus',
           child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
             children: [
-              Icon(entry.$2, size: 28),
-              const SizedBox(height: 10),
-              Text(
-                entry.$1,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12),
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: menuButton('Image', Icons.image_outlined, 'MMM+IMGS')),
+                  Expanded(child: menuButton('Color', Icons.palette_outlined, 'MMM+CAXY')),
+                ],
+              ),
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: menuButton('Laser', Icons.light_mode_outlined, 'MMM+LGHT')),
+                  Expanded(child: menuButton('Geometry', Icons.grid_4x4, 'MMM+GEOM')),
+                ],
+              ),
+              Row(
+                spacing: 8,
+                children: [
+                  Expanded(child: menuButton('Convergence', Icons.layers_outlined, 'MMM+CONF')),
+                  Expanded(child: menuButton('System', Icons.settings_outlined, 'MMM+SETT')),
+                ],
+              ),
+              menuButton('Orientation / inputs', Icons.screen_rotation, '@main'),
+            ],
+          ),
+        ),
+        ControlBarCard(
+          icon: Icons.lan_outlined,
+          title: 'Device & network',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              CommandButton(
+                label: 'Change IP address',
+                icon: Icons.lan_outlined,
+                alignStart: true,
+                onPressed: _busy || !singleOnline
+                    ? null
+                    : () async {
+                        final node = _target;
+                        if (node == null) return;
+                        await showDialog<void>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) =>
+                              ChristieSettingsDialog(node: node, reset: false),
+                        );
+                        if (mounted) {
+                          setState(() {
+                            _load();
+                          });
+                        }
+                      },
+              ),
+              CommandButton(
+                label: 'Web interface',
+                icon: Icons.open_in_browser,
+                alignStart: true,
+                onPressed: _busy || _target == null
+                    ? null
+                    : () async {
+                        final node = _target;
+                        if (node == null) return;
+                        try {
+                          await openChristieWeb(node);
+                        } catch (_) {
+                          if (mounted) {
+                            setState(
+                              () => _message = 'Could not open the browser',
+                            );
+                          }
+                        }
+                      },
+              ),
+              CommandButton(
+                label: 'Factory reset',
+                icon: Icons.restart_alt,
+                iconColor: cs.error,
+                alignStart: true,
+                onPressed: _busy || !singleOnline
+                    ? null
+                    : () async {
+                        final node = _target;
+                        if (node == null) return;
+                        await showDialog<void>(
+                          context: context,
+                          barrierDismissible: false,
+                          builder: (_) =>
+                              ChristieSettingsDialog(node: node, reset: true),
+                        );
+                        if (mounted) {
+                          setState(() {
+                            _load();
+                          });
+                        }
+                      },
               ),
             ],
           ),
         ),
-    ],
-  );
+      ],
+    );
+  }
 }

@@ -10,6 +10,7 @@ import '../../domain/arrange_rules.dart';
 import '../../domain/card_layout.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
+import '../../domain/signal_state.dart';
 import '../../domain/test_patterns.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/arrange_availability_provider.dart';
@@ -635,7 +636,24 @@ class _CardHeader extends StatelessWidget {
           size: 16,
           color: style.shutterColor(node),
         ),
-        const Spacer(),
+        if (node.brand == ProjectorBrand.panasonic &&
+            !node.isPanasonicLaser &&
+            node.activeLamps >= 0)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: _LampDots(active: node.activeLamps),
+                ),
+              ),
+            ),
+          )
+        else
+          const Spacer(),
       ],
     };
 
@@ -729,7 +747,7 @@ class _CardBody extends StatelessWidget {
     final primary = Theme.of(context).colorScheme.primary;
     return Container(
       key: const ValueKey('card-body'),
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 7),
+      padding: const EdgeInsets.fromLTRB(8, 2, 8, 5),
       decoration: selected
           ? BoxDecoration(
               gradient: LinearGradient(
@@ -755,7 +773,7 @@ class _CardBody extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: t.body.copyWith(
                     fontWeight: FontWeight.w700,
-                    height: 1.3,
+                    height: 1.2,
                   ),
                 ),
               ),
@@ -777,7 +795,7 @@ class _CardBody extends StatelessWidget {
             ],
           ),
           SizedBox(
-            height: 16,
+            height: 15,
             child: Row(
               children: [
                 // Scaled down rather than cut: the IP is what tells two
@@ -802,8 +820,92 @@ class _CardBody extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 1),
+          SizedBox(height: 14, child: _SignalLine(node: node)),
         ],
       ),
+    );
+  }
+}
+
+class _LampDots extends StatelessWidget {
+  const _LampDots({required this.active});
+
+  final int active;
+
+  @override
+  Widget build(BuildContext context) {
+    final sc = AppStatusColors.of(context);
+    final offColor = AppText.of(context).tertiary.withValues(alpha: 0.45);
+    return Row(
+      key: const ValueKey('card-lamp-dots'),
+      mainAxisSize: MainAxisSize.min,
+      spacing: 3,
+      children: List.generate(4, (index) {
+        final isOn = index < active;
+        return Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: isOn ? sc.warning : offColor, shape: BoxShape.circle),
+        );
+      }),
+    );
+  }
+}
+
+class _SignalLine extends StatelessWidget {
+  const _SignalLine({required this.node});
+
+  static final _videoFormat = RegExp(
+    r'^(\d+)\s*[x×]\s*(\d+)\s+(\d+(?:[.,]\d+)?)\s*Hz$',
+    caseSensitive: false,
+  );
+
+  final ProjectorNode node;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = signalStateOf(node);
+    final cs = Theme.of(context).colorScheme;
+    final sc = AppStatusColors.of(context);
+    final t = AppText.of(context);
+    final dotColor = switch (state.tone) {
+      SignalTone.good => sc.success,
+      SignalTone.missing => cs.error,
+      SignalTone.unknown => t.tertiary,
+    };
+    final textColor = switch (state.tone) {
+      SignalTone.good => t.secondary,
+      SignalTone.missing => cs.error,
+      SignalTone.unknown => t.tertiary,
+    };
+    final match = _videoFormat.firstMatch(state.label.trim());
+    final display = match == null
+        ? state.label
+        : '${match[1]}×${match[2]} · ${match[3]} Hz';
+    return Row(
+      key: const ValueKey('card-signal'),
+      children: [
+        Container(
+          width: 5,
+          height: 5,
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            display,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.caption.copyWith(
+              fontSize: 10.5,
+              height: 1.15,
+              fontWeight: FontWeight.w600,
+              color: textColor,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
