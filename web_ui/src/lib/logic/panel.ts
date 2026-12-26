@@ -45,6 +45,31 @@ export const showsAsButtons = (item: PanelItem): boolean =>
   item.show === 'buttons' && item.options.length <= MAX_BUTTONS;
 
 /**
+ * Whether a value item is drawn as a slider. The app decides it, long ranges
+ * included; no word, or one this page does not know, is a number with - and +.
+ */
+export const showsAsSlider = (item: PanelItem): boolean => item.show === 'slider';
+
+/**
+ * Whether a value item has no send button and sends with every finished press.
+ * The app decides it; no word, or one this page does not know, has the button.
+ */
+export const sendsAtOnce = (item: PanelItem): boolean => item.send === 'atOnce';
+
+/**
+ * What makes a number of [item] the command it is, and lets it go out without
+ * a button. With another name, look or place it is still the same.
+ */
+export const commandMake = (item: PanelItem): string =>
+  JSON.stringify([
+    item.kind,
+    item.entry,
+    item.send,
+    item.dangerous,
+    item.range && { ...item.range, value: null },
+  ]);
+
+/**
  * What a button reads: the number alone for `Memory 3`, so the ten lens
  * memories fit in two rows of five; the option's own label otherwise.
  */

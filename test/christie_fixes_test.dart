@@ -436,7 +436,7 @@ void main() {
     // Native relative step
     expect(await driver.stepLens(node, 'LHO', 10), isTrue);
     expect(mock.lho, 110);
-    expect(mock.received, contains('(LMV+HSTP +10)'));
+    expect(mock.received, contains('(LMV+HSTP 10)'));
 
     // Absolute fallback when firmware rejects LMV+*STP
     mock.supportRelativeStep = false;
@@ -616,11 +616,11 @@ void main() {
     );
     expect(rLens.ok, 1);
     expect(mock.lho, 110);
-    expect(mock.received, contains('(LMV+HSTP +10)'));
+    expect(mock.received, contains('(LMV+HSTP 10)'));
 
     final rHome = await ws.sendCommandToNodes(['c1'], 'VXX:LNSI1=+00001', source: CommandSource.osc);
     expect(rHome.ok, 1);
-    expect(mock.received, contains('(LCB+HOME 1)'));
+    expect(mock.received, contains('(LCB+HOME)'));
 
     final rDirect = await ws.sendCommandToNodes(['c1'], 'CHRISTIE:LAS+MODE=3', source: CommandSource.controlBar);
     expect(rDirect.ok, 1);

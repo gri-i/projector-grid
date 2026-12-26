@@ -15,6 +15,7 @@ import 'package:projector_grid/features/workspace/presentation/providers/selecti
 import 'package:projector_grid/features/workspace/presentation/providers/workspace_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/widgets/control_bar.dart';
 
+import 'fake_panel_file_dialogs.dart';
 import 'fake_protocol_service.dart';
 import 'provider_harness.dart';
 
@@ -84,6 +85,43 @@ const editPanel = CommandPanel(
   ],
 );
 
+/// Done, in the bar under the cards: there only in Edit mode.
+final panelEditDone = find.byKey(const ValueKey('panel-edit-done'));
+
+bool panelIsEditing() => panelEditDone.evaluate().isNotEmpty;
+
+/// Clicks the panel menu's first row, `Edit Panel` or `Done Editing`, and lets
+/// the time pass in which the second click of a double click is taken there.
+/// Another press may be held meanwhile: this one is then a finger with a
+/// [pointer] of its own.
+Future<void> pickPanelEditRow(WidgetTester tester, {int? pointer}) async {
+  for (final key in ['panel-menu', 'panel-menu-edit']) {
+    await tester.tap(
+      find.byKey(ValueKey(key)),
+      pointer: pointer,
+      kind: pointer == null ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+}
+
+/// Starts Edit mode the way a user does, from either tab.
+Future<void> startPanelEditing(WidgetTester tester) async {
+  expect(panelIsEditing(), isFalse, reason: 'Edit mode is on already');
+  await pickPanelEditRow(tester);
+  await tester.pumpAndSettle();
+  expect(panelIsEditing(), isTrue);
+}
+
+/// Ends Edit mode with `Done Editing` of the panel menu.
+Future<void> endPanelEditing(WidgetTester tester) async {
+  expect(panelIsEditing(), isTrue, reason: 'Edit mode is not on');
+  await pickPanelEditRow(tester);
+  await tester.pumpAndSettle();
+  expect(panelIsEditing(), isFalse);
+}
+
 /// The control bar on the right of a tall window with one selected projector,
 /// for the Edit mode tests; call it inside `main`.
 class PanelEditHarness {
@@ -92,6 +130,7 @@ class PanelEditHarness {
 
   final Directory Function() configDir;
   final FakeProtocolService fake;
+  final fileDialogs = FakePanelFileDialogs();
   late ProviderContainer container;
 
   /// With [several] a second projector is selected too: the items then show
@@ -112,7 +151,10 @@ class PanelEditHarness {
     }
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [protocolServiceProvider.overrideWithValue(fake)],
+        overrides: [
+          protocolServiceProvider.overrideWithValue(fake),
+          ...fileDialogs.overrides,
+        ],
         child: MaterialApp(
           theme: theme ?? AppTheme.darkTheme,
           home: const Scaffold(
@@ -173,8 +215,9 @@ class PanelEditHarness {
     await tester.pumpAndSettle();
   }
 
-  Future<void> edit(WidgetTester tester) =>
-      tap(tester, find.byKey(const ValueKey('panel-edit')));
+  Future<void> edit(WidgetTester tester) => startPanelEditing(tester);
+
+  Future<void> endEdit(WidgetTester tester) => endPanelEditing(tester);
 
   Future<void> menu(WidgetTester tester, String button, [String? row]) async {
     await tap(tester, find.byKey(ValueKey(button)));

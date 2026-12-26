@@ -7,27 +7,30 @@
 
   For one selected projector the field shows the number that projector has,
   until another one is typed or stepped to here (state/panelPicks).
+
+  An item the app shows as a slider has it in the place of - and +. It only
+  picks the number too: a drag is taken where it ends, as a held - or + is.
 -->
 <script lang="ts">
   import { onDestroy, untrack, type Snippet } from 'svelte';
 
   import type { PanelItem, PanelRange } from '../../api/types';
-  import { noRepeat } from '../../logic/panel';
-  import { EMPTIED, panelItemFace, spoken } from '../../logic/panelFace';
+  import { noRepeat, showsAsSlider } from '../../logic/panel';
+  import { EMPTIED, isAwaited, panelItemFace, readingNow, spoken } from '../../logic/panelFace';
   import {
     clampNumber,
     formatNumber,
-    numberInputMode,
     parseNumber,
-    rangeText,
     stepped,
     typingAllowed,
   } from '../../logic/panelValue';
   import { commandPanel } from '../../state/commandPanel.svelte';
   import { panelPicks } from '../../state/panelPicks.svelte';
   import { panelValues } from '../../state/panelValues.svelte';
-  import Icon from '../Icon.svelte';
   import PanelLabel from './PanelLabel.svelte';
+  import PanelNumberField from './PanelNumberField.svelte';
+  import PanelStepButton from './PanelStepButton.svelte';
+  import PanelValueSlider from './PanelValueSlider.svelte';
 
   let {
     item,
@@ -57,7 +60,9 @@
   const value = $derived(projector === null ? undefined : panelValues.value(item.id));
   /** How the number on show stands with the projector while nothing is typed. */
   const settled = $derived(
-    projector === null ? null : panelItemFace(item, value, panelPicks.pick(projector, item.id)),
+    projector === null
+      ? null
+      : panelItemFace(item, value, panelPicks.pick(projector, item.id), panelValues.wait(item.id)),
   );
   /** The number the field shows on its own. */
   const kept = $derived.by(() => {
@@ -82,7 +87,7 @@
     settled === null || draft === null ? settled : panelItemFace(item, value, typed ?? EMPTIED),
   );
   // While the first answer is awaited the button looks on, and sends nothing.
-  const setOff = $derived(typed === null && !(text === '' && face?.state === 'awaited'));
+  const setOff = $derived(typed === null && !(text === '' && isAwaited(face?.state)));
 
   let field = $state<HTMLInputElement>();
   /** A typed number not taken yet: a row that goes away keeps it. */
@@ -93,8 +98,6 @@
   let holding = false;
   /** The key that is down may have stepped for the projector before: its repeats do nothing. */
   let dropRepeats = false;
-  /** The press that focused the field must not undo the selection. */
-  let fresh = false;
 
   const focused = () => field !== undefined && document.activeElement === field;
 
@@ -304,6 +307,117 @@
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') stop();
   }
 
+  const asSlider = $derived(showsAsSlider(item));
+  let slider = $state<ReturnType<typeof PanelValueSlider>>();
+  /** The number follows a pointer on the slider. */
+  let sliding = $state(false);
+  /** There was an [edit] before the slide. */
+  let slideInEdit = false;
+  /** What the projector has while the row shows something else. */
+  const now = $derived.by(() => {
+    const reading = face === null ? null : readingNow(face, value);
+    return typeof reading === 'number' ? reading : null;
+  });
+
+  // The pointer that is down was put down for the projector before. What it
+  // picked ends with the text of the field.
+  let slidFor = untrack(() => projector);
+  $effect.pre(() => {
+    if (projector === slidFor) return;
+    slidFor = projector;
+    untrack(() => {
+      sliding = false;
+      slider?.drop();
+    });
+  });
+
+  // Nor may a drag go on that the selection turns off.
+  $effect(() => {
+    if (disabled) untrack(endSlide);
+  });
+
+  // The panel was edited: the slider goes from under the pointer. Before it
+  // does, as losing the focus with it would take the number.
+  $effect.pre(() => {
+    if (!asSlider) untrack(cancelSlide);
+  });
+
+  /** A pointer takes the slider, which has the focus by now. */
+  function startSlide() {
+    if (disabled) return;
+    stop();
+    slideInEdit = edit !== null;
+    sliding = true;
+    // Until the first change too, what comes meanwhile does not move the thumb.
+    pressed = text;
+  }
+
+  function slide(n: number) {
+    if (!sliding || disabled) return;
+    const next = formatNumber(range, n);
+    if (next !== text) change(next);
+    if (field) field.value = next;
+  }
+
+  /** The end of a slide: the number is taken, as after a hold. */
+  function endSlide() {
+    if (!sliding) return;
+    sliding = false;
+    pressed = null;
+    commit();
+  }
+
+  /** The number is what it was before the slide. */
+  function cancelSlide() {
+    if (!sliding) return;
+    sliding = false;
+    pressed = null;
+    if (!slideInEdit) endEdit();
+    show(kept);
+  }
+
+  const SLIDER_STEPS: Record<string, 1 | -1> = {
+    ArrowUp: 1,
+    ArrowRight: 1,
+    ArrowDown: -1,
+    ArrowLeft: -1,
+  };
+
+  /**
+   * The slider's keys: the arrows step, Escape gives up as in the field, and
+   * Enter and Space do nothing. None of them reaches the page, whose arrows
+   * drive the lens. Alt with an arrow stays the browser's.
+   */
+  function onSliderKey(e: KeyboardEvent) {
+    const delta = SLIDER_STEPS[e.key];
+    if (delta !== undefined) {
+      if (e.altKey) return;
+      e.preventDefault();
+      // The pointer has the number while it slides.
+      if (disabled || sliding || dropsRepeat(e)) return;
+      holding = true;
+      step(delta);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+    } else if (e.key === 'Escape' && !disabled) {
+      e.preventDefault();
+      e.stopPropagation();
+      // The Escape that gave a drag up gives up no more while it is held.
+      if (e.repeat) return;
+      if (sliding) {
+        cancelSlide();
+        return;
+      }
+      stop();
+      giveUpEdit();
+      (e.currentTarget as HTMLElement).blur();
+    }
+  }
+
+  function onSliderKeyUp(e: KeyboardEvent) {
+    if (e.key in SLIDER_STEPS) stop();
+  }
+
   // Keeping the focus in the field: its buttons belong to it.
   const keepFocus = (e: MouseEvent) => e.preventDefault();
 
@@ -317,12 +431,10 @@
 <svelte:window onblur={stop} onpointerup={onrelease} onpointercancel={onrelease} />
 
 {#snippet stepButton(delta: 1 | -1)}
-  {@const word = delta < 0 ? 'Decrease' : 'Increase'}
-  <button
-    type="button"
-    class="st"
-    aria-label="{item.label}: {word}"
-    title={word}
+  <PanelStepButton
+    name={item.label}
+    {delta}
+    {touch}
     disabled={disabled || atLimit(delta)}
     onpointerdown={(e) => hold(e, delta)}
     onpointerup={stop}
@@ -334,46 +446,59 @@
     onkeyup={stop}
     onblur={stop}
     onclick={(e) => keyPress(e, delta)}
-  >
-    <Icon name={delta < 0 ? 'minus' : 'plus'} size={18} />
-  </button>
+  />
 {/snippet}
 
 <div class="vr" class:touch>
   <PanelLabel name={item.label} {caption} {face} off={disabled} />
-  <div class="row">
-    {@render stepButton(-1)}
-    <input
-      bind:this={field}
-      type="text"
-      inputmode={numberInputMode(range)}
-      value={text}
-      placeholder={rangeText(range)}
-      aria-label={spoken(item.label, face?.words ?? '')}
+  <div class="row" class:slid={asSlider} class:decimals={range.decimals > 0}>
+    {#if asSlider}
+      <PanelValueSlider
+        bind:this={slider}
+        {range}
+        value={typed === null ? null : clampNumber(range, typed)}
+        current={face?.state === 'current'}
+        {now}
+        label={spoken(item.label, face?.words ?? '')}
+        {touch}
+        {disabled}
+        {sliding}
+        onstart={startSlide}
+        onslide={slide}
+        onend={endSlide}
+        oncancel={cancelSlide}
+        onkeydown={onSliderKey}
+        onkeyup={onSliderKeyUp}
+        onfocus={endEdit}
+        onblur={() => {
+          endSlide();
+          holding = false;
+          commit();
+          endEdit();
+        }}
+      />
+    {:else}
+      {@render stepButton(-1)}
+    {/if}
+    <PanelNumberField
+      bind:el={field}
+      {range}
+      {text}
+      label={spoken(item.label, face?.words ?? '')}
+      {touch}
+      tight={asSlider}
       {disabled}
-      autocomplete="off"
-      spellcheck="false"
-      data-own-escape
       {oninput}
       {onkeydown}
       {onkeyup}
-      onfocus={(e) => {
-        endEdit();
-        fresh = true;
-        e.currentTarget.select();
-      }}
-      onmouseup={(e) => {
-        if (fresh) e.preventDefault();
-        fresh = false;
-      }}
+      onfocus={endEdit}
       onblur={() => {
-        fresh = false;
         holding = false;
         commit();
         endEdit();
       }}
     />
-    {@render stepButton(1)}
+    {#if !asSlider}{@render stepButton(1)}{/if}
     <button
       type="button"
       class="set"
@@ -401,30 +526,11 @@
     gap: 6px;
   }
 
-  .st,
   .set {
     height: 36px;
     padding: 0;
     border-radius: 999px;
     cursor: pointer;
-  }
-
-  .st {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--field-line);
-    background: none;
-    color: var(--text);
-    user-select: none;
-    touch-action: none;
-  }
-
-  .st:hover:not(:disabled) {
-    background: var(--hover);
-  }
-
-  .set {
     margin-left: 2px;
     border: 0;
     background: var(--pc);
@@ -437,53 +543,41 @@
     background: color-mix(in srgb, var(--on-pc) 10%, var(--pc));
   }
 
-  .st:disabled,
-  .set:disabled,
-  input:disabled {
+  .set:disabled {
     opacity: 0.45;
     cursor: default;
-  }
-
-  input {
-    width: 100%;
-    min-width: 0;
-    height: 36px;
-    padding: 0 8px;
-    border: 1px solid var(--field-line);
-    border-radius: 999px;
-    background: var(--field);
-    color: var(--text);
-    font-family: var(--mono);
-    font-size: 13.5px;
-    text-align: center;
-  }
-
-  input::placeholder {
-    color: var(--faint);
-  }
-
-  input:focus-visible,
-  input:focus {
-    outline: none;
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
   }
 
   .touch .row {
     grid-template-columns: 44px minmax(0, 1fr) 44px 66px;
   }
 
-  .touch .st,
-  .touch .set,
-  .touch input {
-    height: 44px;
-  }
-
   .touch .set {
+    height: 44px;
     font-size: 14px;
   }
 
-  .touch input {
-    font-size: 15px;
+  /* The slider takes what the field and the send button leave. The field is as
+     wide as its range needs, which one with decimals has more of. */
+  .row.slid {
+    --field-width: 80px;
+    grid-template-columns: minmax(0, 1fr) var(--field-width) 64px;
+    gap: 8px;
+  }
+
+  .row.slid.decimals {
+    --field-width: 112px;
+  }
+
+  .touch .row.slid {
+    --field-width: 88px;
+  }
+
+  .touch .row.slid.decimals {
+    --field-width: 120px;
+  }
+
+  .slid .set {
+    margin-left: 0;
   }
 </style>

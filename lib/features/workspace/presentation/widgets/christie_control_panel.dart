@@ -1081,7 +1081,7 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
               PanelRoundButton(
                 icon: locked ? Icons.lock : Icons.lock_open_outlined,
                 tooltip: locked ? 'Unlock lens motors' : 'Lock lens motors',
-                filled: locked,
+                active: locked,
                 onPressed: _enabled('LCB+LOCK')
                     ? () => _set('LCB+LOCK', !locked)
                     : null,

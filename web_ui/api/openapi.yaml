@@ -772,7 +772,8 @@ components:
           properties:
             shutter:
               type: string
-              enum: [open, close]
+              description: '`toggle`: each projector flips its own shutter, never one common state.'
+              enum: [open, close, toggle]
         - type: object
           additionalProperties: false
           required: [testPattern]
@@ -916,8 +917,10 @@ components:
             $ref: '#/components/schemas/PanelOption'
         show:
           type: [string, 'null']
-          enum: [dropdown, buttons, null]
-          description: How a choice is drawn; null for any other kind.
+          enum: [dropdown, buttons, slider, null]
+          description: |
+            How a choice is drawn, `dropdown` or `buttons`; `slider` for a value drawn as one.
+            Null for a value with - and +, and for any other kind.
         pick:
           type: [string, 'null']
           description: The option the app has picked in the dropdown, a start for the page's own.
@@ -958,6 +961,17 @@ components:
             for a raw or unknown item. A projector whose series is null takes everything.
           items:
             type: string
+        send:
+          type: string
+          enum: [atOnce]
+          description: |
+            Only on a value that has no send button: every finished press sends its number.
+            Without it, or with a word the page does not know, the value has its button.
+        entry:
+          type: string
+          description: |
+            What a value with `send` is a number of. Two items with the same one send the same
+            command, so the page sends one number for both of them at a time.
 
     PanelCard:
       type: object

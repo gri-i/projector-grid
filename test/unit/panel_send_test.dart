@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_catalog.dart';
+import 'package:projector_grid/features/workspace/domain/command_library/library_confirm.dart';
 import 'package:projector_grid/features/workspace/domain/command_library/library_entry.dart';
 import 'package:projector_grid/features/workspace/domain/command_panel.dart';
+import 'package:projector_grid/features/workspace/domain/confirmation_policy.dart';
 import 'package:projector_grid/features/workspace/domain/panel_send.dart';
 
 import '../helpers/sample_panel.dart';
@@ -244,6 +246,78 @@ void main() {
       final r = resolvePanelSend(panel, 'i-1', last.id);
       expect(r, isA<PanelSendResolved>());
       expect((r as PanelSendResolved).command, last.command);
+    });
+  });
+
+  group('a number as a slider', () {
+    ValueKind kindOf(int values) =>
+        ValueKind.padded('X:', width: 4, min: 1, max: values, start: 1);
+    const slider = PanelItem(id: 'i', show: PanelShow.slider);
+
+    test('is offered up to 256 values and shows as a Number past them', () {
+      expect(panelSliderOffered(kindOf(256)), isTrue);
+      expect(panelSliderOffered(kindOf(257)), isFalse);
+      expect(effectiveValueShow(slider, kindOf(256)), PanelShow.slider);
+      expect(effectiveValueShow(slider, kindOf(257)), PanelShow.number);
+      expect(
+        effectiveValueShow(const PanelItem(id: 'i'), kindOf(256)),
+        PanelShow.number,
+      );
+    });
+
+    test('is left out only for the two long ranges of the Library', () {
+      expect([
+        for (final e in kLibraryCatalog)
+          if (e.kind case final ValueKind kind)
+            if (!panelSliderOffered(kind)) e.id,
+      ], unorderedEquals(['digital-zoom', 'waveform-line']));
+    });
+  });
+
+  group('a number sent at once', () {
+    LibraryEntry entry(LibraryKind kind, {bool dangerous = false}) =>
+        LibraryEntry(
+          id: 'x',
+          name: 'X',
+          description: '',
+          category: LibraryCategory.picture,
+          dangerous: dangerous,
+          kind: kind,
+        );
+    const number = ValueKind.padded('X:', width: 3, min: 0, max: 9, start: 1);
+
+    test('is offered for a number, and never for a dangerous one', () {
+      expect(panelAtOnceOffered(entry(number)), isTrue);
+      expect(panelAtOnceOffered(entry(number, dangerous: true)), isFalse);
+      expect(panelAtOnceOffered(entry(const ActionKind('X'))), isFalse);
+    });
+
+    test('is with Set for an entry that is no number or is not known', () {
+      PanelSend send(String entry) => effectivePanelSend(
+        PanelItem(id: 'i', entry: entry, send: PanelSend.atOnce),
+      );
+      expect(send('contrast'), PanelSend.atOnce);
+      expect(send('picture-mode'), PanelSend.withSet);
+      expect(send('from-a-newer-version'), PanelSend.withSet);
+      expect(
+        effectivePanelSend(const PanelItem(id: 'i', entry: 'contrast')),
+        PanelSend.withSet,
+      );
+    });
+
+    // One yes counts for all numbers of a group: what the Library has decides
+    // what a yes covers.
+    test('every number of the Library is a panel command and may be one', () {
+      final numbers = [
+        for (final e in kLibraryCatalog)
+          if (e.kind is ValueKind) e,
+      ];
+      expect(numbers, hasLength(greaterThan(10)));
+      expect(
+        {for (final e in numbers) e.confirm},
+        {ConfirmGroup.customCommands},
+      );
+      expect(numbers.every(panelAtOnceOffered), isTrue);
     });
   });
 

@@ -126,8 +126,19 @@ class ChristieDriver implements ProjectorDriver {
   Future<ProbeResult> probe(ProjectorNode node) async {
     if (_disposed) return ProbeResult.offline;
     try {
-      final frame = await _serial(node).query('PWR');
+      final client = _serial(node);
+      final frame = await client.query('PWR');
       if (frame == null || frame.isError) return ProbeResult.offline;
+      // On TruLife+ with Remote Access Level 1 (`RAL 1`), reads succeed without
+      // login while every write is rejected with `ERR00116`. Report
+      // unauthorized when no credentials were supplied so the user knows login
+      // is required to control the projector.
+      if (node.login.isEmpty && node.password.isEmpty) {
+        final ral = await client.query('RAL');
+        if (ral != null && !ral.isError && ral.firstInt == 1) {
+          return ProbeResult.unauthorized;
+        }
+      }
       return ProbeResult.online;
     } on ChristieAuthException {
       return ProbeResult.unauthorized;
@@ -143,6 +154,14 @@ class ChristieDriver implements ProjectorDriver {
     try {
       final pwrFrame = await client.query('PWR');
       if (pwrFrame == null || pwrFrame.isError) return null;
+      if (!discoveryOnly && node.login.isEmpty && node.password.isEmpty) {
+        final ral = await client.query('RAL');
+        if (ral != null && !ral.isError && ral.firstInt == 1) {
+          return const ProjectorTelemetry(
+            connectionStatus: ConnectionStatus.unauthorized,
+          );
+        }
+      }
       final powerStatus =
           ChristieSerialProtocol.parsePower(pwrFrame) ?? PowerStatus.unknown;
 
@@ -263,6 +282,17 @@ class ChristieDriver implements ProjectorDriver {
     }
   }
 
+  /// Lightweight TCP 3002 shutter query (`(SHU?)`) for shutter toggle & settle.
+  Future<ShutterStatus?> queryShutter(ProjectorNode node) async {
+    if (_disposed || node.brand != brand) return null;
+    try {
+      final frame = await _serial(node).query('SHU');
+      return ChristieSerialProtocol.parseShutter(frame);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Lightweight TCP 3002 input query (`(SIN?)`).
   Future<String?> queryInput(ProjectorNode node) async {
     if (_disposed || node.brand != brand) return null;
@@ -294,9 +324,11 @@ class ChristieDriver implements ProjectorDriver {
     final client = _serial(node);
     switch (command) {
       case ProjectorCommand.powerOn:
-        return client.set('PWR', 1);
+        // Real TruLife+ firmware queues serial replies for ~2s right after
+        // `(PWR 1)`, so allow a generous 6s timeout for the ACK fence.
+        return client.set('PWR', 1, const Duration(seconds: 6));
       case ProjectorCommand.powerOff:
-        return client.set('PWR', 0);
+        return client.set('PWR', 0, const Duration(seconds: 6));
       case ProjectorCommand.shutterOpen:
       case ProjectorCommand.shutterClose:
         final target = command == ProjectorCommand.shutterOpen ? 0 : 1;
@@ -344,12 +376,23 @@ class ChristieDriver implements ProjectorDriver {
     final client = _serial(node);
 
     if (_actionControls.contains(upper)) {
+      var enabled = true;
+      try {
+        final pwr = ChristieSerialProtocol.parsePower(
+          await client.query('PWR'),
+        );
+        final locked = ChristieSerialProtocol.parseBool(
+          await client.query('LCB+LOCK'),
+        );
+        if (pwr != null && pwr != PowerStatus.on) enabled = false;
+        if (locked == true) enabled = false;
+      } catch (_) {}
       return {
         'code': upper,
         'label': upper == 'LCB+HOME' ? 'Lens Home' : 'Lens Calibration',
         'type': 500,
-        'enabled': true,
-        'access': 2,
+        'enabled': enabled,
+        'access': enabled ? 2 : 0,
         'value': null,
       };
     }
@@ -364,6 +407,15 @@ class ChristieDriver implements ProjectorDriver {
       };
     }
 
+    // Query TruLife+ `(CODE?E)` for live firmware availability (`E000` enabled,
+    // `E001` disabled). Ignore errors on legacy firmware without `?E`.
+    var controlEnabled = true;
+    try {
+      final enFrame = await client.query(upper, suffix: 'E');
+      final parsedEnabled = ChristieSerialProtocol.parseEnabled(enFrame);
+      if (parsedEnabled != null) controlEnabled = parsedEnabled;
+    } catch (_) {}
+
     if (_boolControls.contains(upper)) {
       final val = ChristieSerialProtocol.parseBool(frame);
       if (val == null) return {'code': upper, 'enabled': false, 'access': 0};
@@ -371,8 +423,8 @@ class ChristieDriver implements ProjectorDriver {
         'code': upper,
         'label': upper == 'OSD' ? 'OSD' : 'Lens Lock',
         'type': 100,
-        'enabled': true,
-        'access': 2,
+        'enabled': controlEnabled,
+        'access': controlEnabled ? 2 : 0,
         'value': val,
       };
     }
@@ -383,8 +435,8 @@ class ChristieDriver implements ProjectorDriver {
         'code': upper,
         'label': upper,
         'type': 301,
-        'enabled': true,
-        'access': 2,
+        'enabled': controlEnabled,
+        'access': controlEnabled ? 2 : 0,
         'value': val.trim(),
       };
     }
@@ -415,12 +467,13 @@ class ChristieDriver implements ProjectorDriver {
           {'idx': 3, 'text': 'LiteLOC', 'enabled': true},
         ]);
       }
+      final writable = controlEnabled && val != null;
       return {
         'code': upper,
         'label': upper,
         'type': upper == 'ITP' ? 410 : 400,
-        'enabled': val != null,
-        'access': val != null ? 2 : 0,
+        'enabled': writable,
+        'access': writable ? 2 : 0,
         'value': val,
         'list': options,
       };
@@ -431,25 +484,31 @@ class ChristieDriver implements ProjectorDriver {
       final defaults = _numericControls[upper];
       num? min = defaults?.min;
       num? max = defaults?.max;
-      // Ask projector for exact firmware bounds (`?M` min, `?X` max) if supported.
+      // TruLife+ returns both bounds in one `(CODE?M)` reply (`(ZOM!M-1022 1040)`).
+      // Fall back to separate `?M` + `?X` only if `?M` carries a single value.
       try {
         final minFrame = await client.query(upper, suffix: 'M');
-        final maxFrame = await client.query(upper, suffix: 'X');
-        if (minFrame != null && !minFrame.isError) {
+        final both = ChristieSerialProtocol.parseMinMax(minFrame);
+        if (both != null) {
+          min = both.min;
+          max = both.max;
+        } else if (minFrame != null && !minFrame.isError) {
           min = minFrame.firstInt ?? minFrame.firstDouble ?? min;
-        }
-        if (maxFrame != null && !maxFrame.isError) {
-          max = maxFrame.firstInt ?? maxFrame.firstDouble ?? max;
+          final maxFrame = await client.query(upper, suffix: 'X');
+          if (maxFrame != null && !maxFrame.isError) {
+            max = maxFrame.firstInt ?? maxFrame.firstDouble ?? max;
+          }
         }
       } catch (_) {
         // Keep documented defaults when ?M/?X aren't implemented.
       }
+      final readOnly = upper == 'LAS+STAT';
       return {
         'code': upper,
         'label': upper,
         'type': 200,
-        'enabled': true,
-        'access': 2,
+        'enabled': controlEnabled,
+        'access': !controlEnabled ? 0 : (readOnly ? 1 : 2),
         'value': val,
         'min': min ?? 0,
         'max': max ?? 1000,
@@ -460,8 +519,8 @@ class ChristieDriver implements ProjectorDriver {
       'code': upper,
       'label': upper,
       'type': 301,
-      'enabled': true,
-      'access': 1,
+      'enabled': controlEnabled,
+      'access': controlEnabled ? 1 : 0,
       'value': frame.payload,
     };
   }
@@ -474,9 +533,13 @@ class ChristieDriver implements ProjectorDriver {
   ) async {
     if (_disposed || node.brand != brand) return false;
     final upper = code.toUpperCase();
+    if (ChristieSerialProtocol.isForbidden(upper)) return false;
     final client = _serial(node);
     try {
-      if (upper == 'LCB+HOME' || upper == 'LCB') {
+      if (upper == 'LCB+HOME') {
+        return await client.set(upper);
+      }
+      if (upper == 'LCB') {
         return await client.set(upper, 1);
       }
       if (upper == 'SHU' && (value == 0 || value == 1)) {
@@ -539,8 +602,7 @@ class ChristieDriver implements ProjectorDriver {
     final client = _serial(node);
     try {
       // 1. Native relative step command (single round-trip, no read-modify-write race).
-      final signed = delta > 0 ? '+$delta' : '$delta';
-      if (await client.set(stepCmd, signed)) return true;
+      if (await client.set(stepCmd, delta)) return true;
 
       // 2. Fallback for models without LMV+*STP: read + clamped absolute set.
       final current = await readControl(node, upper);
@@ -762,7 +824,9 @@ class ChristieDriver implements ProjectorDriver {
 
   static bool supportsLegacyCommand(String command) {
     final cmd = command.trim();
+    if (ChristieSerialProtocol.isForbidden(cmd)) return false;
     if (projectorCommandFromLegacy(cmd) != null) return true;
+    if (cmd == 'OSH') return true;
     if (cmd == 'OOS:1' || cmd == 'OOS:0') return true;
     if (cmd == 'VXX:LNSI1=+00001') return true;
     if (_lensStepPattern.hasMatch(cmd)) return true;
@@ -892,8 +956,19 @@ class ChristieDriver implements ProjectorDriver {
   Future<bool> sendLegacyCommand(ProjectorNode node, String command) async {
     if (_disposed || node.brand != brand) return false;
     final cmd = command.trim();
+    if (ChristieSerialProtocol.isForbidden(cmd)) return false;
     final normalized = projectorCommandFromLegacy(cmd);
     if (normalized != null) return sendCommand(node, normalized);
+    if (cmd == 'OSH') {
+      final current = await queryShutter(node);
+      if (current == null) return false;
+      return sendCommand(
+        node,
+        current == ShutterStatus.open
+            ? ProjectorCommand.shutterClose
+            : ProjectorCommand.shutterOpen,
+      );
+    }
     if (cmd == 'OOS:1') return setControl(node, 'OSD', true);
     if (cmd == 'OOS:0') return setControl(node, 'OSD', false);
     if (cmd == 'VXX:LNSI1=+00001') return setControl(node, 'LCB+HOME', null);

@@ -162,6 +162,115 @@ function valuesPage(panel: Panel): PanelPage {
   };
 }
 
+/** A page of numbers shown as sliders: one around zero, one in hundredths, one that is skipped. */
+function slidersPage(panel: Panel): PanelPage {
+  const items = panel.pages.flatMap((p) => p.cards).flatMap((c) => c.items);
+  const [contrast, gamma, brightness] = ['i-10', 'i-11', 'i-15'].map((id) =>
+    items.find((i) => i.id === id),
+  ) as [PanelItem, PanelItem, PanelItem];
+  const slider = (item: PanelItem, id: string): PanelItem => ({ ...item, id, show: 'slider' });
+  const range = { step: 1, decimals: 0 };
+  return {
+    id: 'p-4',
+    name: 'Sliders',
+    cards: [
+      {
+        id: 'c-30',
+        title: 'Picture',
+        icon: 'image',
+        collapsed: false,
+        items: [
+          slider(contrast, 'i-30'),
+          slider(brightness, 'i-31'),
+          slider({ ...gamma, notOn: [] }, 'i-32'),
+          { ...contrast, id: 'i-33', label: 'Sharpness' },
+        ],
+      },
+      {
+        id: 'c-31',
+        title: 'Audio',
+        icon: 'audio',
+        collapsed: false,
+        items: [
+          {
+            ...slider(contrast, 'i-34'),
+            label: 'Audio balance',
+            range: { ...range, min: -16, max: 16, start: 0, value: 0 },
+          },
+          {
+            ...slider(contrast, 'i-35'),
+            label: 'Volume',
+            range: { ...range, min: 0, max: 63, start: 0, value: 20 },
+            notOn: ['RQ35K'],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** A page of numbers without a send button, in both looks, with the names a phone has to cut. */
+function atOncePage(panel: Panel): PanelPage {
+  const items = panel.pages.flatMap((p) => p.cards).flatMap((c) => c.items);
+  const [mode, qpd, contrast, gamma, brightness] = ['i-1', 'i-2', 'i-10', 'i-11', 'i-15'].map(
+    (id) => items.find((i) => i.id === id),
+  ) as [PanelItem, PanelItem, PanelItem, PanelItem, PanelItem];
+  const atOnce = (item: PanelItem, entry: string, id: string): PanelItem => ({
+    ...item,
+    id,
+    send: 'atOnce',
+    entry,
+  });
+  const volume = { min: 0, max: 63, step: 1, decimals: 0, start: 0, value: 20 };
+  const long = 'Projection method of the balcony wall, left and right';
+  return {
+    id: 'p-5',
+    name: 'At once',
+    cards: [
+      {
+        id: 'c-40',
+        title: 'Picture',
+        icon: 'image',
+        collapsed: false,
+        items: [
+          { ...mode, id: 'i-40' },
+          { ...atOnce(contrast, 'contrast', 'i-41'), show: 'slider' },
+          { ...atOnce(brightness, 'brightness', 'i-42'), show: null },
+        ],
+      },
+      {
+        id: 'c-41',
+        title: 'Audio',
+        icon: 'audio',
+        collapsed: false,
+        items: [
+          { ...qpd, id: 'i-43', label: 'Audio mute', notOn: [] },
+          {
+            ...atOnce(contrast, 'volume', 'i-44'),
+            label: 'Volume',
+            show: 'slider',
+            range: volume,
+            notOn: ['RZ970'],
+          },
+          { ...contrast, id: 'i-45', label: 'Level', show: 'slider', range: volume },
+        ],
+      },
+      {
+        id: 'c-42',
+        title: 'Long names',
+        icon: 'tune',
+        collapsed: false,
+        items: [
+          { ...atOnce(contrast, 'contrast', 'i-46'), label: long, show: 'slider' },
+          { ...atOnce(contrast, 'contrast', 'i-47'), label: long },
+          { ...atOnce(gamma, 'hlg-system-gamma', 'i-48'), show: 'slider', notOn: [] },
+          { ...atOnce(gamma, 'hlg-system-gamma', 'i-49'), notOn: [] },
+        ],
+      },
+    ],
+  };
+}
+
 const ERROR_F011: ErrorItem = { code: 'F011', name: 'Shutter error', severity: 'critical' };
 const ERROR_F204: ErrorItem = { code: 'F204', name: 'Fan warning', severity: 'warning' };
 const ERROR_H001: ErrorItem = {
@@ -439,13 +548,13 @@ export function mockApi(): Plugin {
   let confirmations = load<Config>('config').confirmations;
   /**
    * The app's command panel: the golden fixture's two pages with the lens
-   * type items on its Lens card, and a page of values; `POST /api/mock/panel`
-   * edits it.
+   * type items on its Lens card, a page of values, one of sliders and one of
+   * numbers without a send button; `POST /api/mock/panel` edits it.
    */
   const pagesOf = withLensItems(load<Panel>('panel'));
   let commandPanel: Panel = {
     ...pagesOf,
-    pages: [...pagesOf.pages, valuesPage(pagesOf)],
+    pages: [...pagesOf.pages, valuesPage(pagesOf), slidersPage(pagesOf), atOncePage(pagesOf)],
     // A mixed project, by row of the wall: Balcony is a series that skips some
     // items (the panel's lines), and the ungrouped row's model is not known.
     series: Object.fromEntries(
@@ -775,8 +884,12 @@ export function mockApi(): Plugin {
         label = action.power === 'on' ? 'Power On' : 'Power Standby';
         p.power = action.power === 'on' ? 'on' : 'standby';
       } else if ('shutter' in action) {
-        label = action.shutter === 'open' ? 'Shutter Open' : 'Shutter Close';
-        p.shutter = action.shutter === 'open' ? 'open' : 'closed';
+        label = { open: 'Shutter Open', close: 'Shutter Close', toggle: 'Shutter Toggle' }[
+          action.shutter
+        ];
+        const opens =
+          action.shutter === 'toggle' ? p.shutter !== 'open' : action.shutter === 'open';
+        p.shutter = opens ? 'open' : 'closed';
       } else if ('testPattern' in action) {
         label = action.testPattern === 'OTS:00' ? 'Test Pattern Off' : 'Test Pattern';
         p.testPattern = action.testPattern;

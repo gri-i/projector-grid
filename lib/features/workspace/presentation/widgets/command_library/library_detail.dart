@@ -6,6 +6,8 @@ import '../../../domain/command_panel.dart';
 import '../../../domain/custom_command.dart';
 import '../../../domain/library_search.dart';
 import '../../../domain/library_support.dart';
+import '../../../domain/panel_edit_rules.dart';
+import '../../../domain/panel_send.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../common/scroll_fade.dart';
 import '../common/segmented_tabs.dart';
@@ -16,10 +18,13 @@ import 'library_show_as.dart';
 /// The id of the throw-away item the preview draws.
 const String kLibraryPreviewItemId = 'library-preview';
 
-/// The item the preview draws for [entry]: what `Add to panel` would add,
-/// except that it is never stored.
-PanelItem libraryPreviewItem(LibraryEntry entry, PanelShow show) =>
-    isRawCommandEntry(entry)
+/// The item the preview draws for [entry]: what `Add to panel` would add, with
+/// a number for a Value, and never stored.
+PanelItem libraryPreviewItem(
+  LibraryEntry entry,
+  PanelShow show, [
+  PanelSend send = PanelSend.withSet,
+]) => isRawCommandEntry(entry)
     ? const PanelItem(
         id: kLibraryPreviewItemId,
         raw: CustomCommand(
@@ -28,11 +33,21 @@ PanelItem libraryPreviewItem(LibraryEntry entry, PanelShow show) =>
           command: 'Command text',
         ),
       )
-    : PanelItem(id: kLibraryPreviewItemId, entry: entry.id, show: show);
+    : PanelItem(
+        id: kLibraryPreviewItemId,
+        entry: entry.id,
+        show: show,
+        send: send,
+        // A number, or a slider would have no thumb and not look like one.
+        value: switch (entry.kind) {
+          ValueKind(:final start) => start,
+          _ => null,
+        },
+      );
 
 /// The right pane: what the picked entry is, how the project and the panel
-/// stand with it, `Show as` for a Choice, and the preview of the item as the
-/// panel would draw it.
+/// stand with it, `Show as` for a Choice or a Value, `Send` for a Value, and
+/// the preview of the item as the panel would draw it.
 class LibraryDetail extends StatelessWidget {
   const LibraryDetail({
     super.key,
@@ -40,8 +55,9 @@ class LibraryDetail extends StatelessWidget {
     required this.support,
     required this.placements,
     required this.show,
-    required this.buttonsOffered,
     required this.onShow,
+    required this.send,
+    required this.onSend,
     required this.cardTitle,
     required this.cardIcon,
     this.width = boardWidth,
@@ -62,8 +78,9 @@ class LibraryDetail extends StatelessWidget {
   /// `Page / Card` for every card that holds the entry.
   final List<String> placements;
   final PanelShow show;
-  final bool buttonsOffered;
   final ValueChanged<PanelShow> onShow;
+  final PanelSend send;
+  final ValueChanged<PanelSend> onSend;
 
   /// The target card as the preview's header shows it.
   final String cardTitle;
@@ -189,7 +206,7 @@ class LibraryDetail extends StatelessWidget {
               ),
           ],
         ),
-        if (entry.kind is ChoiceKind) ...[
+        if (libraryLooks(context, entry) case final looks?) ...[
           const SizedBox(height: 14),
           Text('Show as', style: t.label),
           const SizedBox(height: 6),
@@ -198,17 +215,39 @@ class LibraryDetail extends StatelessWidget {
             selected: show,
             onChanged: onShow,
             tabs: [
-              const SegmentedTab(value: PanelShow.dropdown, label: 'Dropdown'),
+              SegmentedTab(value: looks.first.$1, label: looks.first.$2),
               SegmentedTab(
-                value: PanelShow.buttons,
-                label: 'Buttons',
-                enabled: buttonsOffered,
+                value: looks.second.$1,
+                label: looks.second.$2,
+                enabled: looks.hint == null,
               ),
             ],
           ),
           const SizedBox(height: 6),
           _ReservedHint(
-            text: buttonsOffered ? null : kLibraryTooManyOptionsHint,
+            id: 'library-show-as-hint',
+            text: looks.hint,
+            longest: kLibraryTooManyOptionsHint,
+          ),
+        ],
+        if (panelAtOnceOffered(entry)) ...[
+          const SizedBox(height: 14),
+          Text('Send', style: t.label),
+          const SizedBox(height: 6),
+          SegmentedTabs<PanelSend>(
+            key: const ValueKey('library-send'),
+            selected: send,
+            onChanged: onSend,
+            tabs: const [
+              SegmentedTab(value: PanelSend.withSet, label: 'With Set'),
+              SegmentedTab(value: PanelSend.atOnce, label: 'At once'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _ReservedHint(
+            id: 'library-send-hint',
+            text: send == PanelSend.atOnce ? kAtOnceHint : null,
+            longest: kAtOnceHint,
           ),
         ],
         const SizedBox(height: 14),
@@ -228,7 +267,7 @@ class LibraryDetail extends StatelessWidget {
             child: ExcludeFocus(
               child: ExcludeSemantics(
                 child: PanelItemView(
-                  item: libraryPreviewItem(entry, show),
+                  item: libraryPreviewItem(entry, show, send),
                   narrow: width < boardWidth,
                   preview: true,
                 ),
@@ -280,12 +319,19 @@ class _Line extends StatelessWidget {
   }
 }
 
-/// The line under `Show as`: the hint when Buttons is off, else nothing, with
-/// the room of the hint kept either way.
+/// The line under `Show as` (why the second look is off) or `Send` (what the
+/// picked one means), else nothing, with the room of [longest] kept either way.
 class _ReservedHint extends StatelessWidget {
-  const _ReservedHint({required this.text});
+  const _ReservedHint({
+    required this.id,
+    required this.text,
+    required this.longest,
+  });
 
+  /// The key of the text.
+  final String id;
   final String? text;
+  final String longest;
 
   @override
   Widget build(BuildContext context) {
@@ -297,14 +343,9 @@ class _ReservedHint extends StatelessWidget {
           maintainSize: true,
           maintainAnimation: true,
           maintainState: true,
-          child: Text(kLibraryTooManyOptionsHint, style: style),
+          child: Text(longest, style: style),
         ),
-        if (text != null)
-          Text(
-            text!,
-            key: const ValueKey('library-show-as-hint'),
-            style: style,
-          ),
+        if (text != null) Text(text!, key: ValueKey(id), style: style),
       ],
     );
   }

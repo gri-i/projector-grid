@@ -34,6 +34,14 @@ class ChristieFrame {
 
   bool get isError => kind == ChristieFrameKind.error;
 
+  /// Unsolicited asynchronous status broadcast emitted by `EME 1`
+  /// (`(65535 00000 ERR00000 "System Warning: ...")` or `FYI00000`).
+  bool get isAsyncNotification => code == 'ERR00000' || code == 'FYI00000';
+
+  /// Returned by `(SST+ALRM?)` on TruLife+ when there are zero active alarms.
+  bool get isNoStatusItems =>
+      isError && RegExp(r'^ERR0*9$').hasMatch(code);
+
   int? get firstInt => tokens.isEmpty ? null : int.tryParse(tokens.first);
   double? get firstDouble =>
       tokens.isEmpty ? null : double.tryParse(tokens.first);
@@ -77,6 +85,23 @@ class ChristieOption {
 /// Pure framing, serialization, and parsing for the documented Christie ASCII
 /// Serial Command Protocol (TCP port 3002).
 abstract final class ChristieSerialProtocol {
+  /// Codes Christie removed from the serial API because they can damage the
+  /// optical diffuser (Service Bulletin 020-200567-01). Never send these.
+  static const Set<String> forbiddenCodes = {
+    'LAS+EBLU',
+    'LAS+EGRN',
+    'LAS+ERED',
+  };
+
+  /// True when a code or raw frame targets a hardware-unsafe command.
+  static bool isForbidden(String codeOrFrame) {
+    final upper = codeOrFrame.toUpperCase();
+    for (final code in forbiddenCodes) {
+      if (upper == code || upper.contains(code)) return true;
+    }
+    return false;
+  }
+
   /// Builds a framed query: `(PWR?)`, `(SST+CONF?)`, `(SIN?L)`, `(LHO?M)`.
   static String query(String code, {String suffix = ''}) =>
       '(${code.toUpperCase()}?$suffix)';
@@ -113,37 +138,53 @@ abstract final class ChristieSerialProtocol {
   static String _escape(String value) => value.replaceAll('"', '');
 
   /// Extracts all complete balanced `(...)` frames from [buffer] (handling
-  /// double-quoted strings safely) and returns the parsed frames plus any
-  /// incomplete trailing remainder.
+  /// double-quoted strings and `\"` / `\(` / `\)` escapes safely) and returns
+  /// the parsed frames plus any incomplete trailing remainder.
   static ({List<ChristieFrame> frames, String remainder}) extractFrames(
     String buffer,
   ) {
     final frames = <ChristieFrame>[];
     var inQuotes = false;
-    var depth = 0;
+    var escaped = false;
+    var open = false;
     var start = -1;
 
     for (var i = 0; i < buffer.length; i++) {
       final ch = buffer[i];
-      if (ch == '"' && depth > 0) {
+      if (!open) {
+        if (ch == '(') {
+          open = true;
+          start = i;
+          inQuotes = false;
+          escaped = false;
+        }
+        continue;
+      }
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch == r'\') {
+        escaped = true;
+        continue;
+      }
+      if (ch == '"') {
         inQuotes = !inQuotes;
         continue;
       }
       if (inQuotes) continue;
       if (ch == '(') {
-        if (depth == 0) start = i;
-        depth++;
-      } else if (ch == ')' && depth > 0) {
-        depth--;
-        if (depth == 0 && start >= 0) {
-          final raw = buffer.substring(start, i + 1);
-          frames.add(parseFrame(raw));
-          start = -1;
-        }
+        // An unquoted opening bracket restarts the frame (drops noisy prefix).
+        start = i;
+      } else if (ch == ')') {
+        final raw = buffer.substring(start, i + 1);
+        frames.add(parseFrame(raw));
+        open = false;
+        start = -1;
       }
     }
 
-    final remainder = depth > 0 && start >= 0 ? buffer.substring(start) : '';
+    final remainder = open && start >= 0 ? buffer.substring(start) : '';
     return (frames: frames, remainder: remainder);
   }
 
@@ -154,27 +195,30 @@ abstract final class ChristieSerialProtocol {
         ? trimmed.substring(1, trimmed.length - 1).trim()
         : trimmed;
 
-    // Error frames: `(ERR001 ...)` or `(ERR ...)` or `(CODE!ERR...)`
+    // Error / async frames with 0, 1, or 2 numeric address prefixes:
+    // `(ERR001 ...)`, `(65535 00000 ERR00116 "...")`, `(65535 00000 FYI00000 "...")`
     final errMatch = RegExp(
-      r'^(\d{5}\s+)?(ERR\w*)(.*)$',
+      r'^(?:\d+\s+){0,2}(ERR\w*|FYI\w*)(.*)$',
       caseSensitive: false,
     ).firstMatch(inner);
     if (errMatch != null) {
-      final code = errMatch.group(2)!.toUpperCase();
-      final payload = errMatch.group(3)!.trim();
+      final code = errMatch.group(1)!.toUpperCase();
+      final payload = errMatch.group(2)!.trim();
+      final isInfo = code.startsWith('FYI');
       return ChristieFrame(
         raw: trimmed,
         code: code,
-        kind: ChristieFrameKind.error,
+        kind: isInfo ? ChristieFrameKind.unknown : ChristieFrameKind.error,
         payload: payload,
         tokens: tokenize(payload),
       );
     }
 
-    // Standard reply frame (with optional 5-digit projector ID prefix on RS-232/TCP):
-    // `(PWR!001 "On")`, `(SST+CONF!000 000 "Griffyn 4K35-RGB")`, `(SIN!L001 "HDMI 1")`
+    // Standard reply frame with 0, 1, or 2 numeric address prefixes (with or
+    // without a space before the code, e.g. `(01001 00000ADR!000)`):
+    // `(PWR!001 "On")`, `(SST+CONF!000 000 "Griffyn 4K35-RGB")`, `(SIN!L001 ...)`
     final replyMatch = RegExp(
-      r'^(?:\d{5}\s+)?([A-Za-z0-9_+]+)!([^]*)$',
+      r'^(?:\d{1,5}(?:\s+\d{1,5})?\s*)?([A-Za-z][A-Za-z0-9_+]*)!([^]*)$',
     ).firstMatch(inner);
     if (replyMatch != null) {
       final code = replyMatch.group(1)!.toUpperCase();
@@ -202,12 +246,13 @@ abstract final class ChristieSerialProtocol {
   }
 
   /// Splits a Christie payload into tokens, preserving double-quoted strings
-  /// without their enclosing quotes.
+  /// without their enclosing quotes and unescaping `\"`, `\(`, `\)`, `\\`.
   static List<String> tokenize(String payload) {
     final result = <String>[];
     final buf = StringBuffer();
     var inQuotes = false;
     var hadQuotes = false;
+    var escaped = false;
 
     void flush() {
       if (buf.isNotEmpty || hadQuotes) {
@@ -219,6 +264,15 @@ abstract final class ChristieSerialProtocol {
 
     for (var i = 0; i < payload.length; i++) {
       final ch = payload[i];
+      if (escaped) {
+        buf.write(ch);
+        escaped = false;
+        continue;
+      }
+      if (inQuotes && ch == r'\') {
+        escaped = true;
+        continue;
+      }
       if (ch == '"') {
         if (inQuotes) {
           inQuotes = false;
@@ -228,7 +282,8 @@ abstract final class ChristieSerialProtocol {
           inQuotes = true;
           hadQuotes = true;
         }
-      } else if (!inQuotes && (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')) {
+      } else if (!inQuotes &&
+          (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n')) {
         flush();
       } else {
         buf.write(ch);
@@ -238,9 +293,11 @@ abstract final class ChristieSerialProtocol {
     return result;
   }
 
-  /// True when an error frame indicates authentication / login failure.
+  /// True when an error frame indicates authentication / login failure
+  /// (TruLife+ `ERR00116`, legacy `ERR011`/`ERR012`, or auth error text).
   static bool isAuthError(ChristieFrame frame) {
-    if (!frame.isError) return false;
+    if (!frame.isError || frame.isAsyncNotification) return false;
+    if (RegExp(r'^ERR0*(?:116|11|12)$').hasMatch(frame.code)) return true;
     final combined = '${frame.code} ${frame.payload}'.toLowerCase();
     return combined.contains('login') ||
         combined.contains('auth') ||
@@ -248,9 +305,7 @@ abstract final class ChristieSerialProtocol {
         combined.contains('access') ||
         combined.contains('permission') ||
         combined.contains('denied') ||
-        combined.contains('uid') ||
-        combined.contains('err011') ||
-        combined.contains('err012');
+        combined.contains('uid');
   }
 
   /// Parses `(PWR!0|1|10|11)` into [PowerStatus].
@@ -287,20 +342,80 @@ abstract final class ChristieSerialProtocol {
     return null;
   }
 
-  /// Parses a `?L` list reply frame such as `(SIN!L001 "One-Port HDMI0")` or
-  /// `(ITP!001 "Grid")` into a [ChristieOption].
+  /// True when a `?L` reply is the TruLife+ list terminator (`L111 "--END--"`).
+  static bool isListEnd(ChristieFrame frame) {
+    if (frame.isError || frame.tokens.isEmpty) return false;
+    return frame.tokens.first.toUpperCase() == 'L111' ||
+        (frame.tokens.length >= 2 && frame.tokens[1] == '--END--');
+  }
+
+  /// Parses a `?L` list reply frame into a [ChristieOption].
+  ///
+  /// Handles both documented formats:
+  /// - TruLife+ 4-field format: `(SIN!L001 001 00001 "One-Port HDMI0")`
+  ///   (list line marker, enabled `001`/`000`, option id, label) and skips
+  ///   the terminator `(SIN!L111 "--END--")`.
+  /// - Legacy 2-field format: `(SIN!L001 "One-Port HDMI0")` / `(ITP!001 "Grid")`.
   static ChristieOption? parseListOption(ChristieFrame frame) {
-    if (frame.isError || frame.tokens.isEmpty) return null;
+    if (frame.isError || frame.tokens.isEmpty || isListEnd(frame)) return null;
+
+    // TruLife+ 4-token format: L001 <enabled:001|000> <id:00001> "<label>"
+    if (frame.tokens.length >= 4 &&
+        RegExp(r'^L\d+$', caseSensitive: false).hasMatch(frame.tokens[0])) {
+      final enabledFlag = int.tryParse(frame.tokens[1]);
+      final idx = int.tryParse(frame.tokens[2]);
+      if (enabledFlag != null && idx != null) {
+        final label = frame.tokens[3].trim();
+        return ChristieOption(
+          index: idx,
+          label: label.isEmpty ? '$idx' : label,
+          enabled: enabledFlag != 0,
+        );
+      }
+    }
+
+    // Legacy 2-token format: L001 "<label>" or 001 "<label>"
     final rawIdx = frame.tokens.first;
-    final idxMatch = RegExp(r'^L?(\d+)$', caseSensitive: false).firstMatch(
-      rawIdx,
-    );
+    final idxMatch = RegExp(
+      r'^L?(\d+)$',
+      caseSensitive: false,
+    ).firstMatch(rawIdx);
     if (idxMatch == null) return null;
     final idx = int.parse(idxMatch.group(1)!);
-    final label = frame.tokens.length >= 2
-        ? frame.tokens[1].trim()
-        : '$idx';
+    final label = frame.tokens.length >= 2 ? frame.tokens[1].trim() : '$idx';
     return ChristieOption(index: idx, label: label.isEmpty ? '$idx' : label);
+  }
+
+  /// Parses a TruLife+ `(CODE?M)` min/max reply such as `(ZOM!M-1022 1040)` or
+  /// `(LAS+POWR!M0 1000)`. Returns null if the reply only carries one number.
+  static ({num min, num max})? parseMinMax(ChristieFrame? frame) {
+    if (frame == null || frame.isError || frame.tokens.length < 2) return null;
+    final first = frame.tokens[0];
+    final minToken = first.startsWith('M') || first.startsWith('m')
+        ? first.substring(1)
+        : first;
+    if (minToken.isEmpty && frame.tokens.length >= 3) {
+      final minVal = num.tryParse(frame.tokens[1]);
+      final maxVal = num.tryParse(frame.tokens[2]);
+      if (minVal != null && maxVal != null) return (min: minVal, max: maxVal);
+      return null;
+    }
+    final minVal = num.tryParse(minToken);
+    final maxVal = num.tryParse(frame.tokens[1]);
+    if (minVal == null || maxVal == null) return null;
+    return (min: minVal, max: maxVal);
+  }
+
+  /// Parses a TruLife+ `(CODE?E)` enabled reply: `E000` = enabled (`true`),
+  /// `E001` = disabled (`false`).
+  static bool? parseEnabled(ChristieFrame? frame) {
+    if (frame == null || frame.isError || frame.tokens.isEmpty) return null;
+    final match = RegExp(
+      r'^E(\d+)$',
+      caseSensitive: false,
+    ).firstMatch(frame.tokens.first);
+    if (match == null) return null;
+    return int.parse(match.group(1)!) == 0;
   }
 
   /// Parses an `(SST+<GROUP>!...)` frame into a [ChristieStatusEntry].
@@ -386,13 +501,20 @@ abstract final class ChristieSerialProtocol {
     final hzPattern = RegExp(r'\b(\d+(?:[.,]\d+)?\s*Hz)\b', caseSensitive: false);
     final zeroHzPattern = RegExp(r'^0+(?:[.,]0+)?\s*Hz$', caseSensitive: false);
 
+    bool isNoSignalValue(String v) {
+      final lower = v.toLowerCase();
+      return lower.contains('no signal') ||
+          lower.contains('нет сигнала') ||
+          v == '0x0' ||
+          lower == 'n/a' ||
+          lower == 'неприменимо' ||
+          v == '-';
+    }
+
     // Index 0 is standard Resolution in SST+SIGN; index 3 is Vertical Frequency.
     final idx0 = byIndex[0]?.value.trim() ?? '';
     if (idx0.isNotEmpty) {
-      if (idx0.toLowerCase().contains('no signal') ||
-          idx0 == '0x0' ||
-          idx0 == 'N/A' ||
-          idx0 == '-') {
+      if (isNoSignalValue(idx0)) {
         sawNoSignal = true;
       } else if (resPattern.firstMatch(idx0) case final m?) {
         resolution = m.group(1)!.replaceAll(RegExp(r'\s+'), '');
@@ -411,8 +533,7 @@ abstract final class ChristieSerialProtocol {
       for (final e in entries) {
         final v = e.value.trim();
         if (v.isEmpty) continue;
-        final lower = v.toLowerCase();
-        if (lower.contains('no signal') || v == '0x0') {
+        if (isNoSignalValue(v)) {
           sawNoSignal = true;
           continue;
         }
@@ -491,12 +612,14 @@ abstract final class ChristieSerialProtocol {
         : parseSignal(sign);
 
     final faults = <String>{};
-    for (final entry in [...alrm, ...temp, ...syst]) {
+    final seenLabels = <String>{};
+    for (final entry in [...temp, ...syst, ...alrm]) {
       if (entry.condition > 0) {
         final level = entry.condition == 1 ? 'WARNING' : 'ERROR';
         final label = entry.description.isNotEmpty
             ? entry.description
             : '${entry.group}#${entry.index}';
+        if (!seenLabels.add('$level:$label')) continue;
         final prefix = entry.group == 'TEMP' ? 'Temperature · ' : '';
         faults.add('$level: $prefix$label');
       }

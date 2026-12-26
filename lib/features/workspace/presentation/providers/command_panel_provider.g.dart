@@ -51,7 +51,7 @@ final class CommandPanelNotifierProvider
 }
 
 String _$commandPanelNotifierHash() =>
-    r'813eced3f5b4df793d535c4ff32831dfe3f880e4';
+    r'42a22b8f9d0f9f8d86135e16d3a16c2cb5b78d3b';
 
 /// The panel: pages of cards of Library entries and raw commands, saved to
 /// `command_panel.json` after every change. Edits are the pure functions of

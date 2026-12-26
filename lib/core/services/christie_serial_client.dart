@@ -191,7 +191,7 @@ class ChristieSerialClient {
       _incoming.clear();
       _writeFrame(ChristieSerialProtocol.query(upper, suffix: suffix));
       final frames = await _readUntil(
-        (f) => f.code == upper || f.isError,
+        (f) => !f.isAsyncNotification && (f.code == upper || f.isError),
         timeout: timeout ?? commandTimeout,
       );
       for (final f in frames) {
@@ -199,7 +199,9 @@ class ChristieSerialClient {
           throw const ChristieAuthException();
         }
       }
-      return frames.where((f) => f.code == upper || f.isError).lastOrNull;
+      return frames
+          .where((f) => !f.isAsyncNotification && (f.code == upper || f.isError))
+          .lastOrNull;
     } on ChristieAuthException {
       rethrow;
     } catch (_) {
@@ -256,6 +258,7 @@ class ChristieSerialClient {
     Object? value,
     Duration? timeout,
   ]) => _serialized(() async {
+    if (ChristieSerialProtocol.isForbidden(code)) return false;
     try {
       await _ensureSocket();
       _incoming.clear();
@@ -269,7 +272,7 @@ class ChristieSerialClient {
         if (ChristieSerialProtocol.isAuthError(f)) {
           throw const ChristieAuthException();
         }
-        if (f.isError) return false;
+        if (f.isError && !f.isAsyncNotification) return false;
       }
       return frames.any((f) => f.code == 'PWR');
     } on ChristieAuthException {
@@ -283,20 +286,21 @@ class ChristieSerialClient {
   /// Sends a raw ASCII Christie command (e.g. `(LMV+HRUN 1)` or `(PWR 1)`).
   Future<bool> sendRaw(String rawCommand, {Duration? timeout}) =>
       _serialized(() async {
+        if (ChristieSerialProtocol.isForbidden(rawCommand)) return false;
         try {
           await _ensureSocket();
           _incoming.clear();
           _writeFrame(ChristieSerialProtocol.normalizeRaw(rawCommand));
           _writeFrame(ChristieSerialProtocol.query('PWR'));
           final frames = await _readUntil(
-            (f) => f.code == 'PWR',
+            (f) => f.code == 'PWR' || ChristieSerialProtocol.isAuthError(f),
             timeout: timeout ?? commandTimeout,
           );
           for (final f in frames) {
             if (ChristieSerialProtocol.isAuthError(f)) {
               throw const ChristieAuthException();
             }
-            if (f.isError) return false;
+            if (f.isError && !f.isAsyncNotification) return false;
           }
           return frames.any((f) => f.code == 'PWR');
         } on ChristieAuthException {

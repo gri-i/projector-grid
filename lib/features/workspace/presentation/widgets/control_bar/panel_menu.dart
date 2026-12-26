@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../common/file_window_guard.dart';
 import '../common/focus_clear_of_fade.dart';
 import '../common/focus_ring.dart';
 import '../network_setup/activation_key_guard.dart';
@@ -116,6 +119,15 @@ class PanelMenu extends StatefulWidget {
   State<PanelMenu> createState() => _PanelMenuState();
 }
 
+/// The menu that is open now, if any.
+_PanelMenuState? _openMenu;
+
+/// Closes the menu that is open behind a dialog nobody opened from it: a key
+/// held in the system's file window goes on in the app and presses the menu's
+/// button before the dialog for the file is there. Call it once the dialog is
+/// up; the focus stays in it.
+void closePanelMenuUnderDialog() => _openMenu?._closeUnderDialog();
+
 class _PanelMenuState extends State<PanelMenu> {
   final _menu = MenuController();
   final _ownButton = FocusNode(debugLabel: 'panel menu button');
@@ -124,8 +136,9 @@ class _PanelMenuState extends State<PanelMenu> {
   final Map<String, FocusNode> _rows = {};
   var _open = false;
 
-  /// Whether the menu opens above its button, decided as it opens.
-  var _above = false;
+  /// Where the menu's top left goes from the button's bottom left, decided as
+  /// it opens.
+  var _offset = Offset.zero;
 
   /// The key that opened the menu: the focus goes into it then, and comes
   /// back to the button when it closes.
@@ -138,8 +151,17 @@ class _PanelMenuState extends State<PanelMenu> {
     _guard.attach();
   }
 
+  /// Whether a dialog is over the page the menu is on.
+  bool get _covered => ModalRoute.isCurrentOf(context) == false;
+
+  void _closeUnderDialog() {
+    _openedByKey = false; // the focus stays in the dialog
+    _menu.close();
+  }
+
   @override
   void dispose() {
+    if (identical(_openMenu, this)) _openMenu = null;
     HardwareKeyboard.instance.removeHandler(_onMenuKey);
     _guard.detach();
     _ownButton.dispose();
@@ -185,28 +207,38 @@ class _PanelMenuState extends State<PanelMenu> {
     _openedByKey = _activationDown;
     _activationDown = false;
     if (_openedByKey) _guard.record();
-    final above = _fitsAbove();
-    if (above != _above) setState(() => _above = above);
+    final offset = _place();
+    if (offset != _offset) setState(() => _offset = offset);
     _menu.open();
   }
 
   /// The air between the button and the menu.
   static const double _gap = 4;
 
-  /// Whether the menu opens above its button: it does not fit below within the
-  /// window margin the popovers keep, and it does above. The framework only
-  /// flips a menu that would run past the window's last pixel, so one on a
-  /// low item would touch the edge.
-  bool _fitsAbove() {
+  double get _width =>
+      widget.contentWidth + 2 * AppTheme.menuInset + 2 * _rowPadding;
+
+  /// Right-aligned under the button, as the mockup draws it. Above it when the
+  /// menu does not fit below within the window margin the popovers keep: the
+  /// framework only moves a menu that would run past the window's last pixel,
+  /// so one on a low item would touch the edge. When it fits neither below nor
+  /// above (the panel menu in the smallest window) it opens left of the
+  /// button: the framework would move it over the button, and the second click
+  /// of a double click there would press a row.
+  Offset _place() {
+    final x = widget.buttonSize - _width;
     final box = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return false;
+    if (box is! RenderBox || !box.hasSize) return Offset(x, _gap);
     const margin = PanelPopover.edgeMargin;
     final window = MediaQuery.sizeOf(context).height;
     final top = box.localToGlobal(Offset.zero).dy;
     final bottom = top + box.size.height;
-    final fitsBelow = bottom + _gap + _height + margin <= window;
-    final fitsAbove = top - _gap - _height >= margin;
-    return !fitsBelow && fitsAbove;
+    if (bottom + _gap + _height + margin <= window) return Offset(x, _gap);
+    if (top - _gap - _height >= margin) {
+      return Offset(x, -(widget.buttonSize + _gap + _height));
+    }
+    final besideTop = math.max(margin, window - margin - _height);
+    return Offset(-_gap - _width, besideTop - bottom);
   }
 
   /// The height of the menu: its rows and dividers inside the theme's inset.
@@ -235,7 +267,7 @@ class _PanelMenuState extends State<PanelMenu> {
   /// the menu's own handling stays. Under a dialog the keys are the dialog's.
   bool _onMenuKey(KeyEvent event) {
     if (event is! KeyDownEvent || !_menu.isOpen || _focusInRows) return false;
-    if (ModalRoute.isCurrentOf(context) == false) return false;
+    if (_covered || FileWindowGuard.holds(event)) return false;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       _openedByKey = true; // the focus goes back to the button on close
@@ -264,16 +296,18 @@ class _PanelMenuState extends State<PanelMenu> {
 
   void _onOpen() {
     setState(() => _open = true);
+    _openMenu = this;
     HardwareKeyboard.instance.addHandler(_onMenuKey);
     if (!_openedByKey) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_menu.isOpen) return;
+      if (!mounted || !_menu.isOpen || _covered) return;
       final first = widget.firstFocusId;
       if (first != null) _row(first).requestFocus();
     });
   }
 
   void _onClose() {
+    if (identical(_openMenu, this)) _openMenu = null;
     HardwareKeyboard.instance.removeHandler(_onMenuKey);
     final byKey = _openedByKey;
     _openedByKey = false;
@@ -359,7 +393,6 @@ class _PanelMenuState extends State<PanelMenu> {
 
   @override
   Widget build(BuildContext context) {
-    final menuWidth = widget.contentWidth + 2 * 6 + 2 * 10;
     return Focus(
       canRequestFocus: false,
       skipTraversal: true,
@@ -369,12 +402,7 @@ class _PanelMenuState extends State<PanelMenu> {
         childFocusNode: _button,
         onOpen: _onOpen,
         onClose: _onClose,
-        // Right-aligned under the button, as the mockup draws it, or above it
-        // when there is no room below.
-        alignmentOffset: Offset(
-          widget.buttonSize - menuWidth,
-          _above ? -(widget.buttonSize + _gap + _height) : _gap,
-        ),
+        alignmentOffset: _offset,
         menuChildren: _children(widget.entries),
         builder: (context, controller, _) => widget.buttonBuilder(
           context,
@@ -393,12 +421,15 @@ class _PanelMenuState extends State<PanelMenu> {
 /// What a submenu button's own arrow takes at the end of its row.
 const double _submenuArrowWidth = 32;
 
+/// Each side of a row's content.
+const double _rowPadding = 10;
+
 /// The style of a row: the theme's compact density and the padded tap target
 /// would each change the 36 px row.
 final ButtonStyle _rowStyle = MenuItemButton.styleFrom(
   visualDensity: VisualDensity.standard,
   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  padding: const EdgeInsets.symmetric(horizontal: 10),
+  padding: const EdgeInsets.symmetric(horizontal: _rowPadding),
   minimumSize: const Size(0, PanelMenu.rowHeight),
   maximumSize: const Size(double.infinity, PanelMenu.rowHeight),
 );

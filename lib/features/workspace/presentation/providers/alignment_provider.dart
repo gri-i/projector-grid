@@ -6,6 +6,8 @@ import '../../../../core/services/panasonic_protocol_service.dart';
 import '../../domain/alignment.dart';
 import '../../domain/log_event.dart';
 import '../../domain/projector_node.dart';
+import '../../domain/shutter_commands.dart';
+import '../../domain/shutter_settling.dart';
 import '../../domain/test_patterns.dart';
 import 'app_settings_provider.dart';
 import 'event_log_provider.dart';
@@ -148,8 +150,16 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   late PanasonicProtocolService _protocol;
   final Map<String, _Managed> _managed = {};
 
-  /// What was last sent to each managed projector.
-  final Map<String, ProjectorOutput> _applied = {};
+  /// What each managed projector shows, as far as the mode knows.
+  final Map<String, KnownOutput> _applied = {};
+
+  /// Projectors whose shutter was changed from outside the mode (keys,
+  /// buttons, OSC, the Web page): left as they are until the mode changes.
+  final Set<String> _byHand = {};
+
+  /// Counts those changes per projector, so a shutter command of the mode's
+  /// own that was under way during one is not taken for the last word.
+  final Map<String, int> _outsideChanges = {};
 
   /// IPs whose fade restore belongs to the running session, or is in
   /// flight — the pending-restore sweep leaves them alone.
@@ -173,6 +183,11 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       selectionProvider,
       (_, selected) => _keepFocusSelected(selected),
     );
+    final outside = ref
+        .read(workspaceProvider.notifier)
+        .shutterCommands
+        .listen(_onShutterCommand);
+    ref.onDispose(outside.cancel);
     final settings = ref.read(appSettingsProvider);
     return AlignmentState(
       preset: settings.alignmentPreset,
@@ -268,6 +283,8 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     if (!ref.mounted) return;
     _managed.clear();
     _applied.clear();
+    _byHand.clear();
+    _outsideChanges.clear();
     _sessionIps.clear();
     state = AlignmentState(
       preset: state.preset,
@@ -379,6 +396,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     ref
         .read(appSettingsProvider.notifier)
         .setAlignmentPatterns(preset: preset, focused: focused, others: others);
+    _byHand.clear();
     _reconcile();
   }
 
@@ -409,7 +427,22 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         focusedId: alignmentOrder(present, state.stepOrder).first.id,
       );
     }
-    _updateRoles();
+    _updateRoles(byNodes: true);
+  }
+
+  /// A shutter command from outside the mode. While it is under way, and when
+  /// its outcome stays unknown, the shutter counts as unknown.
+  void _onShutterCommand(({String nodeId, bool? open}) e) {
+    final current = _applied[e.nodeId];
+    if (current == null || _managed[e.nodeId]?.project != _project()) return;
+    _applied[e.nodeId] = (open: e.open, pattern: current.pattern);
+    _outsideChanges.update(e.nodeId, (n) => n + 1, ifAbsent: () => 1);
+    if (e.open == null) {
+      _byHand.add(e.nodeId);
+    } else if (!_byHand.contains(e.nodeId)) {
+      // The mode changed before the answer came: its word is the later one.
+      _reconcile();
+    }
   }
 
   /// The control bar acts on the selection, so in the mode the focused
@@ -422,7 +455,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     ref.read(selectionProvider.notifier).selectOnly(focusedId);
   }
 
-  void _updateRoles() {
+  /// [byNodes]: the cards changed, not the mode. That ends a change by hand
+  /// only where it gives the projector another role.
+  void _updateRoles({bool byNodes = false}) {
     if (!state.active) return;
     final roles = alignmentRoles(
       nodes: ref.read(workspaceProvider),
@@ -433,6 +468,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       includeDiagonals: state.includeDiagonals,
       manualNeighbours: state.manualNeighbours,
     );
+    _byHand.removeWhere((id) => !byNodes || roles[id] != state.roles[id]);
     if (!_sameRoles(roles, state.roles)) {
       state = state.copyWith(roles: roles);
     }
@@ -462,27 +498,63 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     // there's nothing more to send; any later change then starts a new loop.
     // Clearing it after an await instead would leave a gap where a change
     // finds the loop still marked running, is skipped, and never gets sent.
-    void done() => _syncing.remove(id);
-    while (true) {
-      final role = state.active ? state.roles[id] : null;
-      if (role == null) return done();
-      final target = outputFor(
-        role,
-        focusedPattern: state.focusedPattern,
-        othersPattern: state.othersPattern,
-      );
-      final commands = commandsFor(_applied[id]!, target);
-      if (commands.isEmpty) return done();
-      final cmd = commands.first;
-      // A failure is logged by _send; stop rather than retry in a tight
-      // loop — the next change to the mode tries again.
-      if (!await _send(m, cmd)) return done();
-      final current = _applied[id]!;
-      _applied[id] = cmd.startsWith('OTS:')
-          ? (open: current.open, pattern: cmd)
-          : (open: cmd == 'OSH:0', pattern: current.pattern);
+    while (ref.mounted) {
+      final cmd = _nextCommand(id);
+      if (cmd == null) {
+        _syncing.remove(id);
+        return;
+      }
+      final more = isShutterCommand(cmd)
+          ? await _inShutterQueue(m, () => _sendNext(m))
+          : await _sendNext(m);
+      if (!more) return;
     }
   }
+
+  /// What brings the projector closer to its role, or null when it is there.
+  String? _nextCommand(String id) {
+    final role = state.active ? state.roles[id] : null;
+    if (role == null) return null;
+    final target = outputFor(
+      role,
+      focusedPattern: state.focusedPattern,
+      othersPattern: state.othersPattern,
+    );
+    final applied = _applied[id]!;
+    return commandsFor(
+      _byHand.contains(id)
+          ? (open: target.open, pattern: applied.pattern)
+          : applied,
+      target,
+    ).firstOrNull;
+  }
+
+  /// Sends [_nextCommand] as it is now: in the queue the change by hand before
+  /// it has shown where it leads. False ends the loop of [m].
+  Future<bool> _sendNext(_Managed m) async {
+    final id = m.id;
+    if (!ref.mounted) return false;
+    final cmd = _nextCommand(id);
+    if (cmd == null) return true;
+    final outside = _outsideChanges[id];
+    // A failure is logged by _send; stop rather than retry in a tight loop:
+    // the next change to the mode tries again.
+    if (!await _send(m, cmd)) {
+      _syncing.remove(id);
+      return false;
+    }
+    final current = _applied[id]!;
+    _applied[id] = cmd.startsWith('OTS:')
+        ? (open: current.open, pattern: cmd)
+        : (
+            open: outside == _outsideChanges[id] ? cmd == 'OSH:0' : null,
+            pattern: current.pattern,
+          );
+    return true;
+  }
+
+  Future<T> _inShutterQueue<T>(_Managed m, Future<T> Function() task) =>
+      ref.read(workspaceProvider.notifier).inShutterQueue(m.ip, m.port, task);
 
   Future<bool> _send(_Managed m, String cmd) async {
     final bool ok;
@@ -539,8 +611,9 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     return results;
   }
 
-  /// Null when the shutter can't be read — without it the projector can't
-  /// be restored, so it stays out of the mode.
+  /// Null when the shutter can't be read, or nobody can say yet where the
+  /// last command to it leads: without that the projector can't be restored,
+  /// so it stays out of the mode.
   Future<_Managed?> _capture(ProjectorNode n, int project) async {
     if (n.brand == ProjectorBrand.christie) {
       final captured = await ref
@@ -563,8 +636,13 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     }
     Future<String?> query(String cmd) =>
         _protocol.sendRawCommand(n.ipAddress, n.port, n.login, n.password, cmd);
-    final shutter = await query('QSH');
-    if (shutter != '0' && shutter != '1') return null;
+    final workspace = ref.read(workspaceProvider.notifier);
+    // Waits for the commands given before, but keeps none waiting itself.
+    await workspace.inShutterQueue(n.ipAddress, n.port, () async {});
+    if (!ref.mounted) return null;
+    final mark = workspace.shutterMark(n.id);
+    final shutter = shutterOpenIn(await query('QSH'));
+    if (shutter == null) return null;
     final pattern = parseTestPattern(await query('QTS'));
     final fadeIn = parseShutterFade(await query('QVX:SEFS1'));
     final fadeOut = parseShutterFade(await query('QVX:SEFS2'));
@@ -572,6 +650,10 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         fadeIn != null &&
         fadeOut != null &&
         !(isZeroFade(fadeIn) && isZeroFade(fadeOut));
+    if (!ref.mounted || project != _project()) return null;
+    // A shutter on its way to open still answers that it is closed.
+    final wasOpen = workspace.shutterOpenSince(n, mark, read: shutter);
+    if (wasOpen == null) return null;
     return _Managed(
       project: project,
       id: n.id,
@@ -581,7 +663,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       port: n.port,
       login: n.login,
       password: n.password,
-      wasOpen: shutter == '0',
+      wasOpen: wasOpen,
       pattern: pattern,
       fade: zeroed ? (fadeIn: fadeIn, fadeOut: fadeOut) : null,
     );
@@ -607,14 +689,31 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   Future<void> _restore(_Managed m) async {
-    final applied = _applied[m.id]!;
-    final commands = commandsFor(applied, (
-      open: m.wasOpen,
-      pattern: m.pattern,
-    ));
-    for (final cmd in commands) {
-      if (!await _send(m, cmd)) break;
-    }
+    // Behind a change by hand from before the exit, which would undo it.
+    await _inShutterQueue(m, () async {
+      if (!ref.mounted) return;
+      final applied = _applied[m.id]!;
+      // Where a shutter that still moves ends up is only expected. Without its
+      // card nobody watched a change from outside the mode to the end.
+      final watched =
+          m.project == _project() &&
+          ref
+              .read(workspaceProvider)
+              .any(
+                (n) => n.id == m.id && n.ipAddress == m.ip && n.port == m.port,
+              );
+      final unknown = watched
+          ? ref.read(workspaceProvider.notifier).isShutterHeld(m.id)
+          : _outsideChanges.containsKey(m.id);
+      final commands = commandsFor(
+        unknown ? (open: null, pattern: applied.pattern) : applied,
+        (open: m.wasOpen, pattern: m.pattern),
+      );
+      for (final cmd in commands) {
+        if (!await _send(m, cmd)) break;
+      }
+    });
+    if (!ref.mounted) return;
     final fade = m.fade;
     if (fade != null) await _writeFade(m, fade);
   }

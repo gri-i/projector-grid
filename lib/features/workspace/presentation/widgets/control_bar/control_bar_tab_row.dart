@@ -6,12 +6,16 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_edit_rules.dart';
 import '../../providers/command_panel_provider.dart';
+import '../../providers/panel_file_provider.dart';
 import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
 import '../panel/page_dialogs.dart';
-import '../panel/panel_icon_data.dart';
 import '../panel/panel_delete_confirm.dart';
+import '../panel/panel_file_commands.dart';
+import '../panel/panel_icon_data.dart';
+import '../panel/panel_import_dialog.dart'
+    show kPanelExportIcon, kPanelImportIcon;
 import 'control_bar_parts.dart';
 import 'panel_menu.dart';
 
@@ -19,9 +23,8 @@ import 'panel_menu.dart';
 enum ControlBarTab { general, panel }
 
 /// The top row of the control bar, the same on both tabs and in Edit mode: the
-/// `General | Panel` strip, then two round 32 px buttons, Edit panel (a filled
-/// check, Done, while editing) and the panel menu. Nothing in it moves on a
-/// tab switch or when Edit mode starts.
+/// `General | Panel` strip, then the round 32 px button of the panel menu.
+/// Nothing in it moves on a tab switch or when Edit mode starts.
 class ControlBarTabRow extends ConsumerWidget {
   const ControlBarTabRow({
     super.key,
@@ -29,34 +32,34 @@ class ControlBarTabRow extends ConsumerWidget {
     required this.onChanged,
     required this.editing,
     required this.onEditingChanged,
-    this.editFocusNode,
     this.menuFocusNode,
     this.onSearch,
+    this.onImported,
   });
+
+  /// Pages of a file came into the panel, and one of them is shown.
+  final VoidCallback? onImported;
 
   final ControlBarTab selected;
   final ValueChanged<ControlBarTab> onChanged;
 
   /// Edit mode of the panel.
   final bool editing;
+
+  /// `Edit Panel`, or `Done Editing` while editing. Called once the menu is
+  /// closed.
   final ValueChanged<bool> onEditingChanged;
 
-  /// The Edit panel / Done button's focus node.
-  final FocusNode? editFocusNode;
-
-  /// The panel menu button's focus node: the find bar gives the focus back to
-  /// it when it closes.
+  /// The panel menu button's focus node: the find bar and Edit mode give the
+  /// focus back to it when they end.
   final FocusNode? menuFocusNode;
 
   /// `Search Panel`: opens the find bar. The menu row works when the panel
   /// has a card and Edit mode is off.
   final VoidCallback? onSearch;
 
-  /// Between the strip and the pencil.
+  /// Between the strip and the menu button.
   static const double tabsGap = 8;
-
-  /// Between the two buttons.
-  static const double buttonGap = 4;
 
   /// The row's height: the strip's.
   static const double height = 40;
@@ -67,8 +70,8 @@ class ControlBarTabRow extends ConsumerWidget {
       height: height,
       child: Row(
         children: [
-          // The strip takes what the two buttons leave: 243 px in the 319 px
-          // the bar's border and gutters leave, the same on every tab.
+          // The strip takes what the button leaves: 279 px in the 319 px the
+          // bar's border and gutters leave, the same on every tab.
           Expanded(
             child: SegmentedTabs<ControlBarTab>(
               key: const ValueKey('control-bar-tabs'),
@@ -81,21 +84,13 @@ class ControlBarTabRow extends ConsumerWidget {
             ),
           ),
           const SizedBox(width: tabsGap),
-          // The same button in the same place: a pencil, then a filled check.
-          PanelRoundButton(
-            key: const ValueKey('panel-edit'),
-            icon: editing ? Icons.check : Icons.edit_outlined,
-            tooltip: editing ? 'Done' : 'Edit panel',
-            filled: editing,
-            focusNode: editFocusNode,
-            onPressed: () => onEditingChanged(!editing),
-          ),
-          const SizedBox(width: buttonGap),
           _PanelMenu(
             editing: editing,
+            onEdit: () => onEditingChanged(!editing),
             buttonFocusNode: menuFocusNode,
             onSearch: onSearch,
             onCommand: () => onChanged(ControlBarTab.panel),
+            onImported: onImported,
           ),
         ],
       ),
@@ -113,7 +108,6 @@ class PanelRoundButton extends StatelessWidget {
     required this.onPressed,
     this.showTooltip = true,
     this.active = false,
-    this.filled = false,
     this.focusNode,
   });
 
@@ -131,9 +125,6 @@ class PanelRoundButton extends StatelessWidget {
   /// the primary text colour.
   final bool active;
 
-  /// The primary fill with the on-primary icon: Done while editing.
-  final bool filled;
-
   final FocusNode? focusNode;
 
   static const double size = 32;
@@ -148,15 +139,7 @@ class PanelRoundButton extends StatelessWidget {
       padding: EdgeInsets.zero,
       shape: const CircleBorder(),
     );
-    if (filled) {
-      style = style.copyWith(
-        backgroundColor: WidgetStatePropertyAll(cs.primary),
-        side: WidgetStatePropertyAll(BorderSide(color: cs.primary)),
-        overlayColor: WidgetStatePropertyAll(
-          cs.onPrimary.withValues(alpha: 0.12),
-        ),
-      );
-    } else if (active) {
+    if (active) {
       style = style.copyWith(
         backgroundColor: WidgetStatePropertyAll(
           cs.onSurface.withValues(alpha: 0.08),
@@ -166,8 +149,8 @@ class PanelRoundButton extends StatelessWidget {
     return CustomTooltip(
       message: tooltip,
       enabled: showTooltip,
-      // A click changes what the button is (Edit panel turns into Done): the
-      // old name would hang over the new button until the pointer leaves.
+      // The pointer is still on the button when a click there closes its menu:
+      // the name does not come back until it leaves.
       hideOnPress: true,
       child: SizedBox.square(
         dimension: size,
@@ -182,8 +165,6 @@ class PanelRoundButton extends StatelessWidget {
               size: 18,
               color: onPressed == null
                   ? t.disabled
-                  : filled
-                  ? cs.onPrimary
                   : active
                   ? t.primary
                   : t.secondary,
@@ -195,20 +176,27 @@ class PanelRoundButton extends StatelessWidget {
   }
 }
 
-/// The panel menu: find and fold, then the page commands, then deleting a
-/// page. It works on both tabs; a command run from General shows the Panel.
+/// The panel menu: Edit mode, then find and fold, then the page commands, then
+/// the import and export of the whole panel, then deleting a page. It works on
+/// both tabs; a command run from General shows the Panel.
 class _PanelMenu extends ConsumerWidget {
   const _PanelMenu({
     required this.editing,
+    required this.onEdit,
     required this.onCommand,
     this.buttonFocusNode,
     this.onSearch,
+    this.onImported,
   });
 
   final bool editing;
+
+  /// Starts Edit mode, or ends it while editing.
+  final VoidCallback onEdit;
   final VoidCallback onCommand;
   final FocusNode? buttonFocusNode;
   final VoidCallback? onSearch;
+  final VoidCallback? onImported;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -221,6 +209,8 @@ class _PanelMenu extends ConsumerWidget {
         !editing &&
         onSearch != null &&
         panel.pages.any((p) => p.cards.isNotEmpty);
+    // The window stays usable under the system's file window: no second one.
+    final fileBusy = ref.watch(panelFileProvider);
     final mac = defaultTargetPlatform == TargetPlatform.macOS;
     final notifier = ref.read(commandPanelProvider.notifier);
 
@@ -257,6 +247,16 @@ class _PanelMenu extends ConsumerWidget {
       return showManagePagesDialog(context);
     }
 
+    Future<void> importPanel() async {
+      onCommand();
+      if (await importPanelFromFile(context, ref)) onImported?.call();
+    }
+
+    Future<void> exportPanel() {
+      onCommand();
+      return exportPanelToFile(context, ref);
+    }
+
     Future<void> deletePageCommand() async {
       onCommand();
       final question = deletePageQuestion(page);
@@ -274,12 +274,18 @@ class _PanelMenu extends ConsumerWidget {
     return PanelMenu(
       keyPrefix: 'panel-menu',
       buttonFocusNode: buttonFocusNode,
-      firstFocusId: canSearch
-          ? 'search'
-          : hasCards
-          ? 'collapse'
-          : 'new-page',
+      firstFocusId: 'edit',
       entries: [
+        // One row for both, so the menu keeps its size. It always works, also
+        // on a panel without a card. Its own icon: the pencil means Rename in
+        // these menus.
+        PanelMenuRow(
+          id: 'edit',
+          icon: editing ? Icons.check : Icons.edit_note,
+          label: editing ? 'Done Editing' : 'Edit Panel',
+          onPressed: onEdit,
+        ),
+        const PanelMenuDivider(),
         PanelMenuRow(
           id: 'search',
           icon: Icons.search,
@@ -317,6 +323,19 @@ class _PanelMenu extends ConsumerWidget {
           icon: kPanelPageIcon,
           label: 'Manage Pages...',
           onPressed: managePages,
+        ),
+        const PanelMenuDivider(),
+        PanelMenuRow(
+          id: 'import',
+          icon: kPanelImportIcon,
+          label: 'Import Panel...',
+          onPressed: fileBusy ? null : importPanel,
+        ),
+        PanelMenuRow(
+          id: 'export',
+          icon: kPanelExportIcon,
+          label: 'Export Panel...',
+          onPressed: fileBusy || panel.isBlank ? null : exportPanel,
         ),
         const PanelMenuDivider(),
         PanelMenuRow(

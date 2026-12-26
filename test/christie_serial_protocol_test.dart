@@ -257,5 +257,72 @@ void main() {
       expect(telemetry.signal, '3840x2160 60.0Hz');
       expect(telemetry.errors, 'ERROR: Intake Fan 1; WARNING: Temperature · Intake');
     });
+
+    test('parses TruLife+ 4-field ?L, ?M min/max, ?E enabled, 2-prefix errors, escapes & Russian no-signal', () {
+      final optDisabled = ChristieSerialProtocol.parseListOption(
+        ChristieSerialProtocol.parseFrame('(SIN!L001 000 00000 "None")'),
+      );
+      expect(optDisabled?.index, 0);
+      expect(optDisabled?.enabled, isFalse);
+      expect(optDisabled?.label, 'None');
+
+      final optEnabled = ChristieSerialProtocol.parseListOption(
+        ChristieSerialProtocol.parseFrame('(SIN!L001 001 00013 "Christie Link [B]")'),
+      );
+      expect(optEnabled?.index, 13);
+      expect(optEnabled?.enabled, isTrue);
+      expect(optEnabled?.label, 'Christie Link [B]');
+
+      final optEnd = ChristieSerialProtocol.parseFrame('(SIN!L111 "--END--")');
+      expect(ChristieSerialProtocol.isListEnd(optEnd), isTrue);
+      expect(ChristieSerialProtocol.parseListOption(optEnd), isNull);
+
+      final bounds = ChristieSerialProtocol.parseMinMax(
+        ChristieSerialProtocol.parseFrame('(ZOM!M-1022 1040)'),
+      );
+      expect(bounds?.min, -1022);
+      expect(bounds?.max, 1040);
+
+      expect(
+        ChristieSerialProtocol.parseEnabled(ChristieSerialProtocol.parseFrame('(SHU!E000)')),
+        isTrue,
+      );
+      expect(
+        ChristieSerialProtocol.parseEnabled(ChristieSerialProtocol.parseFrame('(LAS+REDP!E001)')),
+        isFalse,
+      );
+
+      final err116 = ChristieSerialProtocol.parseFrame('(65535 00000 ERR00116 "Access Denied")');
+      expect(err116.isError, isTrue);
+      expect(ChristieSerialProtocol.isAuthError(err116), isTrue);
+
+      final errNoAlarms = ChristieSerialProtocol.parseFrame('(65535 00000 ERR00009 "No status items")');
+      expect(errNoAlarms.isNoStatusItems, isTrue);
+
+      final asyncWarn = ChristieSerialProtocol.parseFrame(
+        r'(65535 00000 ERR00000 "System Warning: \(SST+TEMP?002\) Air Intake = 41 °C")',
+      );
+      expect(asyncWarn.isAsyncNotification, isTrue);
+      expect(ChristieSerialProtocol.isAuthError(asyncWarn), isFalse);
+
+      final escaped = ChristieSerialProtocol.extractFrames(
+        r'(SST+SIGN!5001 000 "HDMI, 3840x2160 @ 60.00Hz \(Good signal\)" "HDMI Port 1")',
+      );
+      expect(escaped.frames, hasLength(1));
+      final entry = ChristieSerialProtocol.parseStatusEntry(escaped.frames.single)!;
+      expect(entry.value, 'HDMI, 3840x2160 @ 60.00Hz (Good signal)');
+      expect(ChristieSerialProtocol.parseSignal([entry]), '3840x2160 60.00Hz');
+
+      expect(
+        ChristieSerialProtocol.parseSignal(const [
+          ChristieStatusEntry(group: 'SIGN', index: 5001, condition: 0, value: 'HDMI, (нет сигнала)'),
+        ]),
+        'NO SIGNAL',
+      );
+
+      expect(ChristieSerialProtocol.isForbidden('LAS+EBLU'), isTrue);
+      expect(ChristieSerialProtocol.isForbidden('(LAS+ERED 1)'), isTrue);
+      expect(ChristieSerialProtocol.isForbidden('LAS+POWR'), isFalse);
+    });
   });
 }

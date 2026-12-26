@@ -87,8 +87,14 @@ Json _itemJson(
         {'id': o.id, 'label': o.label, 'notOn': notOn(entry, o)},
     ],
     // What the app draws: Buttons stored for more than ten options go out as
-    // a dropdown with every option.
-    'show': choice == null ? null : effectivePanelShow(item, choice).name,
+    // a dropdown with every option, a slider of too long a range as a number,
+    // which has no word.
+    'show': switch (kind) {
+      ChoiceKind() => effectivePanelShow(item, kind).name,
+      ValueKind() when effectiveValueShow(item, kind) == PanelShow.slider =>
+        PanelShow.slider.name,
+      _ => null,
+    },
     // A pick the entry no longer has is no pick.
     'pick': choice != null && pick != null && choice.optionById(pick) != null
         ? pick
@@ -106,6 +112,12 @@ Json _itemJson(
     'confirm': (entry?.confirm ?? ConfirmGroup.customCommands).name,
     'dangerous': entry?.dangerous ?? false,
     'notOn': notOn(entry),
+    // Only for a number without Set. The page sends one number of an entry at
+    // a time, also when two items have it.
+    if (effectivePanelSend(item) == PanelSend.atOnce) ...{
+      'send': PanelSend.atOnce.name,
+      'entry': item.entry,
+    },
   };
 }
 

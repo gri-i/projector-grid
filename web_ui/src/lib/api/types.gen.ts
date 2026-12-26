@@ -1545,8 +1545,11 @@ export interface components {
             /** @enum {string} */
             power: "on" | "off";
         } | {
-            /** @enum {string} */
-            shutter: "open" | "close";
+            /**
+             * @description `toggle`: each projector flips its own shutter, never one common state.
+             * @enum {string}
+             */
+            shutter: "open" | "close" | "toggle";
         } | {
             /** @description An `OTS:xx` code from `Config.testPatterns`, or `OTS:00` for off. */
             testPattern: string;
@@ -1619,10 +1622,11 @@ export interface components {
             /** @description A choice's options in the order to show them; empty for any other kind. */
             options: components["schemas"]["PanelOption"][];
             /**
-             * @description How a choice is drawn; null for any other kind.
+             * @description How a choice is drawn, `dropdown` or `buttons`; `slider` for a value drawn as one.
+             *     Null for a value with - and +, and for any other kind.
              * @enum {string|null}
              */
-            show: "dropdown" | "buttons" | null;
+            show: "dropdown" | "buttons" | "slider" | null;
             /** @description The option the app has picked in the dropdown, a start for the page's own. */
             pick: string | null;
             /**
@@ -1653,6 +1657,17 @@ export interface components {
              *     for a raw or unknown item. A projector whose series is null takes everything.
              */
             notOn: string[];
+            /**
+             * @description Only on a value that has no send button: every finished press sends its number.
+             *     Without it, or with a word the page does not know, the value has its button.
+             * @enum {string}
+             */
+            send?: "atOnce";
+            /**
+             * @description What a value with `send` is a number of. Two items with the same one send the same
+             *     command, so the page sends one number for both of them at a time.
+             */
+            entry?: string;
         };
         PanelCard: {
             id: string;

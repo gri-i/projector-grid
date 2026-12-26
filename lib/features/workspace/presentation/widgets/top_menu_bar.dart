@@ -31,6 +31,7 @@ import 'alignment_banner.dart';
 import 'monitoring_table.dart';
 import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/docs_service.dart';
+import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
 
 /// Quit, handled by the main screen's `Actions`: File → Exit and Ctrl+Q
@@ -713,6 +714,12 @@ class TopMenuBar extends ConsumerWidget {
               // ── Help ──────────────────────────────────────────────────────
               SubmenuButton(
                 menuChildren: [
+                  _menuItem(
+                    context,
+                    label: 'Documentation',
+                    width: _menuItemWidth,
+                    onPressed: () => openInBrowser(AppAboutDialog.docsUrl),
+                  ),
                   _menuItem(
                     context,
                     label: 'Keyboard Shortcuts',

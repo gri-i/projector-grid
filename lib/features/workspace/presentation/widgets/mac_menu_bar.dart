@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/docs_service.dart';
+import '../../../../core/services/external_links.dart';
 import '../../domain/arrange_rules.dart';
 import '../providers/alignment_provider.dart';
 import '../providers/app_settings_provider.dart';
@@ -18,6 +19,7 @@ import 'about_dialog.dart';
 import 'add_projector_dialog.dart';
 import 'alignment_banner.dart';
 import 'arrange/arrange_menu.dart';
+import 'common/file_window_guard.dart';
 import 'keyboard_shortcuts_dialog.dart';
 import 'manage_groups_dialog.dart';
 import 'monitoring_table.dart';
@@ -80,7 +82,7 @@ class MacMenuBar extends ConsumerWidget {
     final underDialog = ModalRoute.isCurrentOf(context) == false;
 
     return PlatformMenuBar(
-      menus: <PlatformMenuItem>[
+      menus: _behindFileWindowGuard(<PlatformMenuItem>[
         // ── App menu (first slot = app-name menu on macOS) ────────────────
         PlatformMenu(
           label: 'Projector Grid',
@@ -584,6 +586,10 @@ class MacMenuBar extends ConsumerWidget {
             PlatformMenuItemGroup(
               members: <PlatformMenuItem>[
                 PlatformMenuItem(
+                  label: 'Documentation',
+                  onSelected: () => openInBrowser(AppAboutDialog.docsUrl),
+                ),
+                PlatformMenuItem(
                   label: 'Keyboard Shortcuts',
                   onSelected: underDialog
                       ? null
@@ -609,8 +615,36 @@ class MacMenuBar extends ConsumerWidget {
             ),
           ],
         ),
-      ],
+      ]),
       child: child,
     );
   }
+
+  /// [items] that do nothing while [FileWindowGuard] holds the keys back: the
+  /// system runs a menu's shortcut without the app hearing of the key.
+  static List<PlatformMenuItem> _behindFileWindowGuard(
+    List<PlatformMenuItem> items,
+  ) => [
+    for (final item in items)
+      switch (item) {
+        PlatformProvidedMenuItem() => item,
+        PlatformMenu(:final label, :final menus) => PlatformMenu(
+          label: label,
+          menus: _behindFileWindowGuard(menus),
+        ),
+        PlatformMenuItemGroup(:final members) => PlatformMenuItemGroup(
+          members: _behindFileWindowGuard(members),
+        ),
+        PlatformMenuItem(:final label, :final shortcut, :final onSelected) =>
+          PlatformMenuItem(
+            label: label,
+            shortcut: shortcut,
+            onSelected: onSelected == null
+                ? null
+                : () {
+                    if (!FileWindowGuard.active) onSelected();
+                  },
+          ),
+      },
+  ];
 }
