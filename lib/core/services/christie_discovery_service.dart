@@ -72,12 +72,12 @@ class ChristieDiscoveryService {
       );
       final status = await driver
           .probe(node)
-          .timeout(const Duration(seconds: 20));
+          .timeout(const Duration(seconds: 4));
       if (status != ProbeResult.online && status != ProbeResult.unauthorized) {
         return null;
       }
       final telemetry = status == ProbeResult.online
-          ? await driver.poll(node)
+          ? await driver.poll(node).timeout(const Duration(seconds: 4))
           : null;
       return {
         'ip': ip,

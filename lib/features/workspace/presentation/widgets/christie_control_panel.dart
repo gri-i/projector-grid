@@ -61,6 +61,8 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
   late final int _session;
   Timer? _selectionLoad;
   bool _motionInFlight = false;
+  VoidCallback? _stopContinuousOnDispose;
+  List<ProjectorNode> _continuousNodes = const [];
   bool _loading = false;
   bool _busy = false;
   double? _laserDraft;
@@ -127,6 +129,8 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
   @override
   void dispose() {
     _selectionLoad?.cancel();
+    _stopContinuousOnDispose?.call();
+    _stopContinuousOnDispose = null;
     super.dispose();
   }
 
@@ -253,32 +257,27 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
     }
     _motionInFlight = true;
     final generation = _generation;
-    var moved = 0;
     _groupFailure = null;
     try {
       final success = await _forNodes(nodes, (node) async {
         final notifier = ref.read(workspaceProvider.notifier);
-        // Use a fresh position on each click, never a stale displayed position.
-        final c = await notifier.readChristieControl(node, code);
-        if (notifier.sessionId != _session ||
-            c['value'] is! num ||
-            c['min'] is! num ||
-            c['max'] is! num ||
-            c['enabled'] != true) {
-          return false;
-        }
-        final value = ((c['value'] as num) + direction * step).clamp(
-          c['min'] as num,
-          c['max'] as num,
+        if (notifier.sessionId != _session) return false;
+        // Native relative lens step (`LMV+*STP`) over TCP 3002, with automatic
+        // absolute coordinate fallback in ChristieDriver.
+        final ok = await notifier.stepChristieLens(
+          node,
+          code,
+          direction * step,
         );
-        if (value == c['value']) return true;
-        moved++;
-        final ok = await notifier.setChristieControl(node, code, value);
         if (ok && mounted && generation == _generation) {
-          final updated = await notifier.readChristieControl(node, code);
-          if (mounted && generation == _generation) {
-            _capabilities[node.id]?[code] = updated;
-            if (node.id == _target?.id) _controls[code] = updated;
+          try {
+            final updated = await notifier.readChristieControl(node, code);
+            if (mounted && generation == _generation) {
+              _capabilities[node.id]?[code] = updated;
+              if (node.id == _target?.id) _controls[code] = updated;
+            }
+          } catch (_) {
+            // Keep UI responsive if position readback fails.
           }
         }
         return ok;
@@ -286,10 +285,68 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
       if (mounted && generation == _generation) {
         setState(() => _message = success ? null : _groupFailure);
       }
-      return success && moved > 0;
+      return success;
     } finally {
       _motionInFlight = false;
     }
+  }
+
+  Future<bool> _startContinuousMove(String code, int direction) async {
+    final nodes = List<ProjectorNode>.of(widget.nodes);
+    if (_mixed || nodes.isEmpty || _busy || _loading) return false;
+    final notifier = ref.read(workspaceProvider.notifier);
+    if (notifier.sessionId != _session) return false;
+    _continuousNodes = nodes;
+    _stopContinuousOnDispose = () {
+      for (final node in nodes) {
+        unawaited(notifier.stopChristieContinuousLens(node, code));
+      }
+    };
+    final outcomes = await Future.wait(
+      nodes.map((node) async {
+        try {
+          return node.brand == ProjectorBrand.christie &&
+              await notifier.startChristieContinuousLens(node, code, direction);
+        } catch (_) {
+          return false;
+        }
+      }),
+    );
+    final anyStarted = outcomes.any((ok) => ok);
+    if (!anyStarted) {
+      _continuousNodes = const [];
+      _stopContinuousOnDispose = null;
+    }
+    return anyStarted;
+  }
+
+  Future<void> _stopContinuousMove(String code) async {
+    final nodes = _continuousNodes;
+    _continuousNodes = const [];
+    _stopContinuousOnDispose = null;
+    if (nodes.isEmpty) return;
+    final notifier = ref.read(workspaceProvider.notifier);
+    final generation = _generation;
+    await Future.wait(
+      nodes.map((node) async {
+        try {
+          await notifier.stopChristieContinuousLens(node, code);
+        } catch (_) {}
+      }),
+    );
+    if (!mounted || generation != _generation) return;
+    await Future.wait(
+      nodes.map((node) async {
+        try {
+          final updated = await notifier.readChristieControl(node, code);
+          if (mounted && generation == _generation) {
+            _capabilities[node.id]?[code] = updated;
+            if (node.id == _target?.id) _controls[code] = updated;
+          }
+        } catch (_) {}
+      }),
+    );
+    if (mounted && generation == _generation) setState(() {});
   }
 
   Future<void> _dialog(String code, String title) async {
@@ -1073,6 +1130,13 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
                   style: t.monoSmall,
                 ),
               ),
+              const SizedBox(height: 4),
+              Center(
+                child: Text(
+                  'Click to step · hold for continuous move',
+                  style: t.caption,
+                ),
+              ),
               const SizedBox(height: 12),
               const CardRowDivider(),
               const SizedBox(height: 10),
@@ -1206,6 +1270,8 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
       size: size,
       enabled: _enabled(code),
       onStep: () => _move(code, sign, step),
+      onHoldStart: () => _startContinuousMove(code, sign),
+      onHoldStop: () => _stopContinuousMove(code),
     );
   }
 

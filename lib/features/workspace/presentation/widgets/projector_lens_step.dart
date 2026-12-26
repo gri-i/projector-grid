@@ -13,6 +13,8 @@ class ProjectorLensStep extends StatelessWidget {
     required this.label,
     required this.enabled,
     required this.onStep,
+    this.onHoldStart,
+    this.onHoldStop,
     this.size = 38,
   });
 
@@ -21,6 +23,8 @@ class ProjectorLensStep extends StatelessWidget {
   final String label;
   final bool enabled;
   final Future<bool> Function() onStep;
+  final Future<bool> Function()? onHoldStart;
+  final Future<void> Function()? onHoldStop;
   final double size;
 
   @override
@@ -36,6 +40,8 @@ class ProjectorLensStep extends StatelessWidget {
         label: label,
         enabled: enabled,
         onStep: onStep,
+        onHoldStart: onHoldStart,
+        onHoldStop: onHoldStop,
         borderRadius: size / 2,
         child: DecoratedBox(
           decoration: BoxDecoration(

@@ -81,9 +81,9 @@ void main() {
     expect(added, hasLength(1));
     expect(added.single.single['ip'], '192.168.0.50');
     expect(added.single.single['brand'], 'christie');
-    expect(added.single.single['port'], 80);
-    expect(added.single.single['login'], 'user');
-    expect(added.single.single['password'], 'user');
+    expect(added.single.single['port'], 3002);
+    expect(added.single.single['login'], '');
+    expect(added.single.single['password'], '');
   });
 
   testWidgets('EditProjectorDialog switches brand and calls onSaveWithBrand', (
@@ -148,7 +148,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(savedBrand, ProjectorBrand.christie);
-    expect(savedPort, 80);
+    expect(savedPort, 3002);
 
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
@@ -166,7 +166,7 @@ void main() {
         name: 'Christie 1',
         brand: ProjectorBrand.christie,
         ipAddress: '10.0.0.2',
-        port: 80,
+        port: 3002,
         x: 0,
         y: 0,
       ),
@@ -220,9 +220,9 @@ void main() {
             'name': 'Griffyn',
             'brand': 'christie',
             'ipAddress': '10.0.0.10',
-            'port': 80,
-            'login': 'user',
-            'password': 'user',
+            'port': 3002,
+            'login': '',
+            'password': '',
             'x': 20.0,
             'y': 40.0,
           },
@@ -241,7 +241,7 @@ void main() {
     final nodes = container.read(workspaceProvider);
     expect(nodes, hasLength(1));
     expect(nodes.single.brand, ProjectorBrand.christie);
-    expect(nodes.single.port, 80);
+    expect(nodes.single.port, 3002);
   });
 
   testWidgets('ProjectsScreen shows at startup when enabled and opens workspace', (

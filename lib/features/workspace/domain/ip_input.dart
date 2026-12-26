@@ -11,6 +11,7 @@ import '../../../core/net/ipv4.dart';
 bool isValidIpv4(String text) => parseIpv4(text) != null;
 
 const defaultNtcontrolPort = 1024;
+const defaultChristiePort = 3002;
 
 /// The port typed into a Port field, or null when it isn't 1 to 65535.
 int? parsePort(String text) {

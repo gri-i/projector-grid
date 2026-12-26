@@ -40,20 +40,10 @@ class _SettingsState extends ConsumerState<ChristieSettingsDialog> {
   Future<void> _read() async {
     try {
       final api = ref.read(workspaceProvider.notifier);
-      final menu = await api.readChristieMenu(
-        widget.node,
-        widget.reset ? 'MMM+SERV' : 'MMM+NETW',
-      );
-      final code = widget.reset ? 'MMC+FDEF' : 'MMC+NETA';
-      if (!(menu['items'] as List? ?? []).whereType<Map>().any(
-        (item) =>
-            item['code'] == code &&
-            item['enabled'] == true &&
-            item['access'] == 2,
-      )) {
-        throw StateError('Unavailable');
-      }
-      if (!widget.reset) {
+      if (widget.reset) {
+        final power = await api.confirmChristiePowerStatus(widget.node);
+        if (power == null) throw StateError('Unavailable');
+      } else {
         final controls = await Future.wait(
           [
             'NET+ETH0',
@@ -61,7 +51,9 @@ class _SettingsState extends ConsumerState<ChristieSettingsDialog> {
             'NET+GATE',
           ].map((code) => api.readChristieControl(widget.node, code)),
         );
-        if (controls.any((c) => c['value'] is! String)) {
+        if (controls.any(
+          (c) => c['value'] is! String || (c['value'] as String).isEmpty,
+        )) {
           throw StateError('Invalid network settings');
         }
         _ip.text = controls[0]['value'];

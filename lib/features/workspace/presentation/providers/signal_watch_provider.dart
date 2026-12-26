@@ -16,7 +16,8 @@ import 'workspace_provider.dart';
 
 part 'signal_watch_provider.g.dart';
 
-/// Queries `QVX:NSGS1` on every powered-on projector every [period] while
+/// Queries signal status (`QVX:NSGS1` for Panasonic, `(SST+SIGN?)` over TCP
+/// 3002 for Christie) on every powered-on projector every [period] while
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
 /// The regular poll (30 s at best) misses dropouts between polls; a cable
 /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
@@ -41,12 +42,8 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
   StreamSubscription<({String nodeId, String cmd})>? _commands;
   int _ticks = 0;
 
-  /// Watched Panasonic projectors and the tick their next query is due at.
+  /// Watched projectors and the tick their next query is due at.
   final Map<String, int> _due = {};
-
-  /// Watched non-Panasonic projectors (e.g. Christie) tracked passively from
-  /// live driver telemetry instead of NTCONTROL `QVX:NSGS1` polling.
-  final Set<String> _passive = {};
   final Set<String> _armed = {};
   final Set<String> _inFlight = {};
   final Set<String> _confirming = {};
@@ -115,7 +112,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     ];
     final watchedIds = {for (final n in watched) n.id};
 
-    for (final id in {..._due.keys, ..._passive}) {
+    for (final id in _due.keys.toList()) {
       if (!watchedIds.contains(id)) _forget(id);
     }
 
@@ -129,28 +126,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
             e.key: watchedIds.contains(e.key) ? e.value : e.value.ended(),
     };
 
-    final panasonicWatched = [
-      for (final n in watched)
-        if (n.brand == ProjectorBrand.panasonic) n,
-    ];
-    for (final n in watched) {
-      if (n.brand == ProjectorBrand.panasonic) continue;
-      final added = _passive.add(n.id);
-      if (added) {
-        _seen[n.id] = n.signal;
-        final reading = signalReadingOf(n.signal);
-        if (reading == SignalReading.present) {
-          next = _feed(n, reading, next);
-        }
-        continue;
-      }
-      if (_seen[n.id] != n.signal) {
-        _seen[n.id] = n.signal;
-        next = _feed(n, signalReadingOf(n.signal), next);
-      }
-    }
-
-    for (final (i, n) in panasonicWatched.indexed) {
+    for (final (i, n) in watched.indexed) {
       if (_due.containsKey(n.id)) {
         if (_seen[n.id] != n.signal) {
           _seen[n.id] = n.signal;
@@ -160,7 +136,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
       }
       // Its slot in the period. The reading it has now may be stale (from
       // before power-on), so it isn't fed; the first query is.
-      _due[n.id] = _ticks + 1 + i * _periodTicks ~/ panasonicWatched.length;
+      _due[n.id] = _ticks + 1 + i * _periodTicks ~/ watched.length;
       _seen[n.id] = n.signal;
     }
 
@@ -176,20 +152,17 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
 
   void _forget(String id) {
     _due.remove(id);
-    _passive.remove(id);
     _armed.remove(id);
     _seen.remove(id);
     _read.remove(id);
     _switches.remove(id);
   }
 
-  bool _isWatched(String id) => _due.containsKey(id) || _passive.contains(id);
-
   void _onCommand(({String nodeId, String cmd}) c) {
     // A new input has to show a signal before its loss counts, so switching
     // to one with nothing connected raises nothing. An open dropout stays
     // open: a signal on the new input ends it as recovered.
-    if (!c.cmd.startsWith('IIS:') || !_isWatched(c.nodeId)) return;
+    if (!c.cmd.startsWith('IIS:') || !_due.containsKey(c.nodeId)) return;
     _armed.remove(c.nodeId);
     _switches[c.nodeId] = (_switches[c.nodeId] ?? 0) + 1;
   }
@@ -227,27 +200,33 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
 
   Future<void> _query(String id) async {
     final node = _node(id);
-    if (node == null || node.brand != ProjectorBrand.panasonic) return;
+    if (node == null) return;
     _inFlight.add(id);
     final project = _project();
     final switches = _switches[id] ?? 0;
-    final String? raw;
+    final String? display;
     try {
-      raw = await _protocol.sendQuickQuery(
-        node.ipAddress,
-        node.port,
-        node.login,
-        node.password,
-        'QVX:NSGS1',
-      );
+      if (node.brand == ProjectorBrand.christie) {
+        display = await ref
+            .read(workspaceProvider.notifier)
+            .queryChristieSignal(node);
+      } else {
+        final raw = await _protocol.sendQuickQuery(
+          node.ipAddress,
+          node.port,
+          node.login,
+          node.password,
+          'QVX:NSGS1',
+        );
+        display = raw == null ? null : signalDisplayOf(raw);
+      }
     } finally {
       _inFlight.remove(id);
     }
     if (!ref.mounted || project != _project()) return;
     final current = _node(id);
-    if (raw == null || current == null || !_due.containsKey(id)) return;
+    if (display == null || current == null || !_due.containsKey(id)) return;
     if (!_stillCurrent(id, switches)) return;
-    final display = signalDisplayOf(raw);
     final changed = !_read.add(id) && _seen[id] != display;
     _seen[id] = display;
     final next = _feed(current, signalReadingOf(display), state);
@@ -258,24 +237,28 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
 
   /// A changed signal often means a changed input, switched on the projector
   /// itself (remote, its web page), which the app doesn't hear about. One
-  /// `QIN` keeps the Input column in step without a full poll.
+  /// `QIN` (Panasonic) or `(SIN?)` (Christie) keeps the Input column in step
+  /// without a full poll.
   Future<void> _readInput(ProjectorNode node) async {
-    if (node.brand != ProjectorBrand.panasonic) return;
     final project = _project();
-    final raw = await _protocol.sendQuickQuery(
-      node.ipAddress,
-      node.port,
-      node.login,
-      node.password,
-      'QIN',
-    );
-    if (!ref.mounted || project != _project()) return;
-    if (raw == null || raw.startsWith('ER') || !_due.containsKey(node.id)) {
-      return;
+    final String? input;
+    if (node.brand == ProjectorBrand.christie) {
+      input = await ref
+          .read(workspaceProvider.notifier)
+          .queryChristieInput(node);
+    } else {
+      final raw = await _protocol.sendQuickQuery(
+        node.ipAddress,
+        node.port,
+        node.login,
+        node.password,
+        'QIN',
+      );
+      input = (raw == null || raw.startsWith('ER')) ? null : mapInputCode(raw);
     }
-    ref
-        .read(workspaceProvider.notifier)
-        .applyPolledInput(node.id, mapInputCode(raw));
+    if (!ref.mounted || project != _project()) return;
+    if (input == null || !_due.containsKey(node.id)) return;
+    ref.read(workspaceProvider.notifier).applyPolledInput(node.id, input);
   }
 
   /// [losses] after [reading] for [node]. A suspected loss is confirmed
@@ -298,9 +281,9 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
     return {...losses, node.id: loss};
   }
 
-  /// `ER401` is also what a projector answers in standby, which it may have
-  /// gone to by itself; ask before raising, and let the regular poll catch
-  /// up if it isn't on.
+  /// `ER401` (Panasonic) or `No Signal` (Christie) is also what a projector
+  /// answers in standby, which it may have gone to by itself; ask before
+  /// raising, and let the regular poll catch up if it isn't on.
   Future<void> _confirmLoss(ProjectorNode node, DateTime since) async {
     if (!_confirming.add(node.id)) return;
     final project = _project();
@@ -325,7 +308,7 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
       _confirming.remove(node.id);
     }
     if (!ref.mounted || project != _project()) return;
-    if (!_isWatched(node.id) || !_armed.contains(node.id)) return;
+    if (!_due.containsKey(node.id) || !_armed.contains(node.id)) return;
     if (!_stillCurrent(node.id, switches)) return;
     if (power == PowerStatus.on) {
       if (state[node.id]?.open ?? false) return;

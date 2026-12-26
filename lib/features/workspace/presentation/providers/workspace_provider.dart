@@ -14,6 +14,7 @@ import '../../domain/command_log.dart';
 import '../../domain/dispatch_result.dart';
 import '../../domain/event_log_rows.dart';
 import '../../domain/free_grid_curves.dart';
+import '../../domain/ip_input.dart';
 import '../../domain/lens_commands.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_telemetry.dart';
@@ -913,7 +914,11 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         brand: brand,
         connectionGeneration: _nextConnectionGeneration++,
         ipAddress: config['ip'] as String,
-        port: config['port'] ?? (brand == ProjectorBrand.christie ? 80 : 1024),
+        port:
+            config['port'] ??
+            (brand == ProjectorBrand.christie
+                ? defaultChristiePort
+                : defaultNtcontrolPort),
         login: config['login'] ?? '',
         password: config['password'] ?? '',
         x: x,
@@ -1439,11 +1444,23 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           return;
         }
 
-        await _pollSpecificTelemetry(node, 'QVX:POWI1');
-        // onDispose and setNodes cancel the timer, not a callback already
-        // past it.
-        if (_isOver(project)) return;
-        _notifyStateChanged();
+        if (node.brand == ProjectorBrand.christie) {
+          final power = await confirmChristiePowerStatus(node);
+          if (_isOver(project)) return;
+          if (power != null && power != PowerStatus.unknown) {
+            state = [
+              for (final n in state)
+                if (n.id == nodeId) n.copyWith(powerStatus: power) else n,
+            ];
+          }
+          _notifyStateChanged();
+        } else {
+          await _pollSpecificTelemetry(node, 'QVX:POWI1');
+          // onDispose and setNodes cancel the timer, not a callback already
+          // past it.
+          if (_isOver(project)) return;
+          _notifyStateChanged();
+        }
 
         final updated = state.where((n) => n.id == nodeId).firstOrNull;
         final settled = updated?.powerStatus == target;
@@ -1456,6 +1473,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
         _powerTransitionTimers.remove(nodeId);
         if (settled && updated != null) {
+          if (updated.brand == ProjectorBrand.christie) {
+            await refreshNode(nodeId);
+            return;
+          }
           await _pollSpecificTelemetry(updated, 'QSH');
           if (_isOver(project)) return;
           if (target == PowerStatus.on) {
@@ -1502,8 +1523,6 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
 
   void _applyOptimisticUpdate(String nodeId, String cmd) {
     if (!_commandsSent.isClosed) _commandsSent.add((nodeId: nodeId, cmd: cmd));
-    final targetNode = state.where((n) => n.id == nodeId).firstOrNull;
-    final isChristie = targetNode?.brand == ProjectorBrand.christie;
     if (cmd.startsWith('IIS:')) {
       final input = mapInputCode(cmd.substring(4));
       state = [
@@ -1517,21 +1536,17 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           .toList();
       _notifyStateChanged();
     } else if (cmd == 'PON') {
-      if (!isChristie) {
-        _startPowerTransitionTracking(
-          nodeId,
-          PowerStatus.turningOn,
-          PowerStatus.on,
-        );
-      }
+      _startPowerTransitionTracking(
+        nodeId,
+        PowerStatus.turningOn,
+        PowerStatus.on,
+      );
     } else if (cmd == 'POF') {
-      if (!isChristie) {
-        _startPowerTransitionTracking(
-          nodeId,
-          PowerStatus.cooling,
-          PowerStatus.standby,
-        );
-      }
+      _startPowerTransitionTracking(
+        nodeId,
+        PowerStatus.cooling,
+        PowerStatus.standby,
+      );
     } else if (cmd == 'OSH:0') {
       state = state
           .map(
@@ -2086,16 +2101,90 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     return ok;
   }
 
-  /// Refreshes a Christie projector's live power state via its Christie session
-  /// (never NTCONTROL) so Signal Watch can confirm a dropout.
+  /// Queries a Christie projector's live power state via TCP 3002 `(PWR?)`
+  /// (never NTCONTROL) so Signal Watch and power transitions can confirm state.
   Future<PowerStatus?> confirmChristiePowerStatus(ProjectorNode node) async {
     final target = _currentEndpoint(node);
     if (target == null || target.brand != ProjectorBrand.christie) {
       return null;
     }
-    final telemetry = await (_driverRegistry.forNode(target) as ChristieDriver)
-        .refreshTelemetry(target);
-    return telemetry?.powerStatus;
+    return (_driverRegistry.forNode(target) as ChristieDriver).queryPower(
+      target,
+    );
+  }
+
+  /// Queries a Christie projector's live signal status via TCP 3002
+  /// `(SST+SIGN?)` for Signal Watch polling.
+  Future<String?> queryChristieSignal(ProjectorNode node) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      return null;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver).querySignal(
+      target,
+    );
+  }
+
+  /// Queries a Christie projector's active input label via TCP 3002 `(SIN?)`.
+  Future<String?> queryChristieInput(ProjectorNode node) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      return null;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver).queryInput(
+      target,
+    );
+  }
+
+  /// Moves a Christie lens axis by a relative step over TCP 3002 (`LMV+*STP`),
+  /// respecting the app's lens lock.
+  Future<bool> stepChristieLens(
+    ProjectorNode node,
+    String axisCode,
+    int delta,
+  ) async {
+    final target = _currentEndpoint(node);
+    if (target == null ||
+        target.brand != ProjectorBrand.christie ||
+        target.lensLocked) {
+      return false;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver).stepLens(
+      target,
+      axisCode,
+      delta,
+    );
+  }
+
+  /// Starts continuous press-and-hold Christie lens motor movement over TCP
+  /// 3002 (`LMV+*RUN` / keypad fallback).
+  Future<bool> startChristieContinuousLens(
+    ProjectorNode node,
+    String axisCode,
+    int direction,
+  ) async {
+    final target = _currentEndpoint(node);
+    if (target == null ||
+        target.brand != ProjectorBrand.christie ||
+        target.lensLocked) {
+      return false;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver)
+        .startContinuousLens(target, axisCode, direction);
+  }
+
+  /// Stops continuous Christie lens motor movement immediately (`LMV+*RUN 0`
+  /// or keypad `K0`).
+  Future<bool> stopChristieContinuousLens(
+    ProjectorNode node,
+    String axisCode,
+  ) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      return false;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver)
+        .stopContinuousLens(target, axisCode);
   }
 
   /// Captures a Christie projector's shutter and test pattern via its Christie

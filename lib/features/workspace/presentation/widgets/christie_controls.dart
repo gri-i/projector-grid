@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/services/christie_serial_protocol.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../domain/projector_node.dart';
 import '../../infrastructure/drivers/christie_driver.dart';
@@ -16,10 +17,15 @@ import 'twist_editor_dialog.dart';
 Future<void> openChristieWeb(ProjectorNode node) => openProjectorWeb(node);
 
 Future<void> openProjectorWeb(ProjectorNode node) async {
+  final webPort =
+      node.brand == ProjectorBrand.christie &&
+          node.port != kChristieSerialPort
+      ? node.port
+      : kChristieHttpPort;
   final uri = Uri(
     scheme: 'http',
     host: node.ipAddress,
-    port: node.brand == ProjectorBrand.christie ? node.port : 80,
+    port: webPort == kChristieHttpPort ? null : webPort,
   );
   final ProcessResult result;
   if (Platform.isWindows) {

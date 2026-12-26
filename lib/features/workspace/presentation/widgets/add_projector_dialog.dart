@@ -113,27 +113,28 @@ class _AddProjectorDialogState extends ConsumerState<AddProjectorDialog> {
 
   void _setBrand(ProjectorBrand next) {
     if (next == _brand) return;
-    final prevDefaultLogin = _brand == ProjectorBrand.christie
-        ? 'user'
-        : 'admin1';
-    final prevDefaultPassword = _brand == ProjectorBrand.christie
-        ? 'user'
-        : 'panasonic';
+    final settings = ref.read(appSettingsProvider);
     setState(() {
       _brand = next;
-      if (_login.text == prevDefaultLogin || _login.text.isEmpty) {
-        _login.text = next == ProjectorBrand.christie
-            ? 'user'
-            : ref.read(appSettingsProvider).lastProjectorLogin.isNotEmpty
-            ? ref.read(appSettingsProvider).lastProjectorLogin
-            : 'admin1';
-      }
-      if (_password.text == prevDefaultPassword || _password.text.isEmpty) {
-        _password.text = next == ProjectorBrand.christie
-            ? 'user'
-            : ref.read(appSettingsProvider).lastProjectorPassword.isNotEmpty
-            ? ref.read(appSettingsProvider).lastProjectorPassword
-            : 'panasonic';
+      if (next == ProjectorBrand.christie) {
+        // Christie TCP port 3002 requires no credentials by default.
+        if (_login.text == settings.lastProjectorLogin ||
+            _login.text == 'admin1' ||
+            _login.text == 'user') {
+          _login.text = '';
+        }
+        if (_password.text == settings.lastProjectorPassword ||
+            _password.text == 'panasonic' ||
+            _password.text == 'user') {
+          _password.text = '';
+        }
+      } else {
+        if (_login.text.isEmpty || _login.text == 'user') {
+          _login.text = settings.lastProjectorLogin;
+        }
+        if (_password.text.isEmpty || _password.text == 'user') {
+          _password.text = settings.lastProjectorPassword;
+        }
       }
     });
   }

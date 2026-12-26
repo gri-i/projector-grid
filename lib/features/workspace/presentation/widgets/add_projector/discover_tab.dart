@@ -84,7 +84,7 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
   void initState() {
     super.initState();
     if (widget.login.brand == ProjectorBrand.christie) {
-      _port.text = '80';
+      _port.text = '$defaultChristiePort';
     }
     _port.addListener(() => setState(() {}));
     _loadInterfaces();
@@ -95,9 +95,11 @@ class _DiscoverTabState extends ConsumerState<DiscoverTab> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.login.brand != widget.login.brand) {
       _stopScan();
-      if (_port.text == '$defaultNtcontrolPort' || _port.text == '80') {
+      if (_port.text == '$defaultNtcontrolPort' ||
+          _port.text == '$defaultChristiePort' ||
+          _port.text == '80') {
         _port.text = widget.login.brand == ProjectorBrand.christie
-            ? '80'
+            ? '$defaultChristiePort'
             : '$defaultNtcontrolPort';
       }
     }

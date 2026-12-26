@@ -36,7 +36,7 @@ class _IpRangeTabState extends State<IpRangeTab> {
   void initState() {
     super.initState();
     if (widget.login.brand == ProjectorBrand.christie) {
-      _port.text = '80';
+      _port.text = '$defaultChristiePort';
     }
     for (final c in [_from, _to, _port]) {
       c.addListener(() => setState(() {}));
@@ -47,9 +47,11 @@ class _IpRangeTabState extends State<IpRangeTab> {
   void didUpdateWidget(covariant IpRangeTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.login.brand != widget.login.brand &&
-        (_port.text == '$defaultNtcontrolPort' || _port.text == '80')) {
+        (_port.text == '$defaultNtcontrolPort' ||
+            _port.text == '$defaultChristiePort' ||
+            _port.text == '80')) {
       _port.text = widget.login.brand == ProjectorBrand.christie
-          ? '80'
+          ? '$defaultChristiePort'
           : '$defaultNtcontrolPort';
     }
   }

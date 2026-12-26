@@ -6,7 +6,7 @@
 
 **Control and monitor a whole wall of projectors from one window, on Windows and macOS. Built for Panasonic and Christie projectors. Free and open source.**
 
-> **Fork of [zap-syr/projector-grid](https://github.com/zap-syr/projector-grid):** Based on **Projector Grid 2.1**, extended with multi-driver **Christie** support (HTTP API + Twist editor), **Panasonic** active lamp / PJLink / 4-lamp QUAD extensions, live signal resolution on canvas cards, and a startup **Projects** screen. See [What's added in this fork](#whats-added-in-this-fork).
+> **Fork of [zap-syr/projector-grid](https://github.com/zap-syr/projector-grid):** Based on **Projector Grid 2.1**, extended with multi-driver **Christie** support (documented ASCII Serial Protocol over TCP port `3002` + optional Twist editor), **Panasonic** active lamp / PJLink / 4-lamp QUAD extensions, live signal resolution on canvas cards, and a startup **Projects** screen. See [What's added in this fork](#whats-added-in-this-fork).
 
 [![Release](https://img.shields.io/github/v/release/zap-syr/projector-grid)](https://github.com/zap-syr/projector-grid/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/zap-syr/projector-grid/total)](https://github.com/zap-syr/projector-grid/releases)
@@ -34,10 +34,11 @@
 
 Built on top of upstream **2.1**, this fork (`gri-i/projector-grid`, integrating features from `staspopov`) adds:
 
-- **Multi-driver architecture & Christie support** (HTTP API on port `80`, brand persisted in `.pgrid` project files):
-  - **Discovery & setup:** Christie network scan and brand-aware defaults in Add / Edit Projector (`user`/`user` on port `80` for Christie, `admin1`/`panasonic` on port `1024` for Panasonic).
-  - **Christie Control Bar** (styled to match the 2.1 Control Bar with `General`, `Lens`, `Light`, and `Settings` tabs): Power, Shutter, OSD, live Input (`SIN`) & Test Patterns (`ITP`), Master brightness (`LAS+POWR` / `LPP`), 3-speed Lens shift / Focus / Zoom with Home, Calibration & Motor Lock, **LiteLOC / Manual RGB** laser color sliders (`LAS+MODE`, `LAS+REDP`/`GRNP`/`BLUP`), lamp settings (`MMM+LAMP`), firmware menu dialogs (`Image`, `Color`, `Laser`, `Geometry`, `Convergence`, `System`), static IPv4 configuration, Factory Reset, and Christie Web UI launcher.
-  - **Christie Twist Editor** (`Tools → Christie Twist Editor…` and inside Geometry): edit control grids, preview warps, import/export `.twistx` and `.c4tw` files, and upload/activate warp maps on the projector.
+- **Multi-driver architecture & Christie support** (documented Christie ASCII Serial Protocol over **TCP port `3002`**, brand persisted in `.pgrid` project files):
+  - **Zero-login TCP 3002 discovery & telemetry:** connects on TCP port `3002` with **no login or password required by default** (optional `(UID)` login only when security is enabled on the projector), reading model, serial, hours, intake/exhaust temperatures, AC voltage, lens throw ratio, active signal, and alarms by stable numeric status indices (`SST+CONF`/`SYST`/`TEMP`/`SIGN`/`ALRM`) regardless of the projector's UI language.
+  - **Full app integration:** active 2-second Signal Lost monitoring (`(SST+SIGN?)` + `(PWR?)`), Alignment mode (`(SHU)` / `(ITP)`), Web Access, OSC, Scheduled Tasks, and raw Christie serial commands (`(...)` or `CHRISTIE:CODE=VAL`) — with zero Panasonic NTCONTROL traffic sent to Christie projectors.
+  - **Christie Control Bar** (styled to match the 2.1 Control Bar with `General`, `Lens`, `Light`, and `Settings` tabs): Power, Shutter, OSD, live Input (`SIN`) & Test Patterns (`ITP`), Master brightness (`LAS+POWR` / `LPP`), **native relative lens stepping** (`LMV+*STP`) and **press-and-hold continuous lens movement** (`LMV+*RUN` with keypad fallback) for Lens shift / Focus / Zoom plus Home, Calibration & Motor Lock, **LiteLOC / Manual RGB** laser color sliders (`LAS+MODE`, `LAS+REDP`/`GRNP`/`BLUP`), static IPv4 configuration & Factory Reset over TCP `3002`, optional HTTP port-`80` firmware menus, and Christie Web UI launcher.
+  - **Christie Twist Editor** (`Tools → Christie Twist Editor…` and inside Geometry): edit control grids, preview warps, import/export `.twistx` and `.c4tw` files, and upload/activate warp maps via optional HTTP port `80`.
   - **Mixed-brand selection:** common Power/Shutter controls remain available when Panasonic and Christie projectors are selected together.
 - **Panasonic extensions:**
   - **Active lamp indicators:** `QLS` telemetry polling and 4-dot active lamp indicators in the projector card header for lamp-based Panasonic models.
@@ -162,7 +163,7 @@ Every Event log line is also written to a daily file, kept for 14 days and ready
 ## Supported projectors
 
 - **Panasonic** — talks over **NTCONTROL** (TCP port `1024`) and **PJLink** (TCP port `4352`), compatible with network-enabled Panasonic lamp and laser models (including 4-lamp QUAD models).
-- **Christie** — talks over Christie's **HTTP API** (port `80`), supporting discovery, telemetry, LiteLOC / Manual RGB, lens motors, firmware menu dialogs, network/reset settings, and **Twist** warp maps (`.twistx` / `.c4tw`).
+- **Christie** — talks over the documented **Christie ASCII Serial Protocol** (**TCP port `3002`**, no login required by default), supporting discovery, language-independent telemetry, Signal Watch, Alignment mode, LiteLOC / Manual RGB, native relative & continuous lens motors, network/reset settings, plus optional HTTP port `80` for firmware menu dialogs and **Twist** warp maps (`.twistx` / `.c4tw`).
 
 > **Tip:** a command doesn't work on your model? [Open an issue](https://github.com/zap-syr/projector-grid/issues/new) with the model and the command. Most commands are shared across Panasonic models, so these reports help everyone.
 

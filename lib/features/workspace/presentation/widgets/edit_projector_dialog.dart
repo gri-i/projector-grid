@@ -95,8 +95,18 @@ class _EditProjectorDialogState extends ConsumerState<EditProjectorDialog> {
     if (_brand == brand) return;
     setState(() {
       _brand = brand;
-      if (_port.text == '1024' || _port.text == '80') {
-        _port.text = brand == ProjectorBrand.christie ? '80' : '1024';
+      if (_port.text == '$defaultNtcontrolPort' ||
+          _port.text == '$defaultChristiePort' ||
+          _port.text == '80') {
+        _port.text = brand == ProjectorBrand.christie
+            ? '$defaultChristiePort'
+            : '$defaultNtcontrolPort';
+      }
+      if (brand == ProjectorBrand.christie &&
+          _login.text == 'admin1' &&
+          _password.text == 'panasonic') {
+        _login.text = '';
+        _password.text = '';
       }
     });
   }
