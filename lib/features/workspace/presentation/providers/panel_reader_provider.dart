@@ -226,6 +226,7 @@ class PanelReaderNotifier extends _$PanelReaderNotifier {
   }
 
   static bool _readable(ProjectorNode n) =>
+      n.brand == ProjectorBrand.panasonic &&
       (n.connectionStatus == ConnectionStatus.connected ||
           n.connectionStatus == ConnectionStatus.unprotected) &&
       n.powerStatus == PowerStatus.on;

@@ -15,7 +15,6 @@ import '../../domain/dispatch_result.dart';
 import '../../domain/event_log_rows.dart';
 import '../../domain/free_grid_curves.dart';
 import '../../domain/lens_commands.dart';
-import '../../domain/projector_command.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_telemetry.dart';
 import '../../domain/projector_group.dart';
@@ -525,7 +524,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     _redoStack.clear();
     state = [
       for (final n in nodes)
-        n.copyWith(connectionGeneration: _nextConnectionGeneration++),
+        n.brand == ProjectorBrand.christie
+            ? n.copyWith(connectionGeneration: _nextConnectionGeneration++)
+            : n,
     ];
     _driverRegistry.retainNodes(state);
     ref.read(selectionProvider.notifier).clear();
@@ -1079,7 +1080,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
         (named != null && !named.contains(n.id)) ||
         (takes != null && !takes(n.name)) ||
         (n.brand == ProjectorBrand.christie &&
-            projectorCommandFromLegacy(cmd) == null);
+            !ChristieDriver.supportsLegacyCommand(cmd));
     String skipReason(ProjectorNode n) => unsupported(n)
         ? notSupportedSkipReason
         : lensBlocked(n)
@@ -1175,10 +1176,9 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           final bool success;
           try {
             if (node.brand == ProjectorBrand.christie) {
-              final mapped = projectorCommandFromLegacy(cmd)!;
               success = await _driverRegistry
                   .forNode(node)
-                  .sendCommand(node, mapped);
+                  .sendLegacyCommand(node, cmd);
             } else {
               success = await _protocolService.sendCommand(
                 node.ipAddress,
@@ -2078,11 +2078,47 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     if (target == null || target.brand != ProjectorBrand.christie) {
       return false;
     }
-    return (_driverRegistry.forNode(target) as ChristieDriver).setControl(
-      target,
-      code,
-      value,
-    );
+    final ok = await (_driverRegistry.forNode(target) as ChristieDriver)
+        .setControl(target, code, value);
+    if (ok && code == 'SIN' && !_commandsSent.isClosed) {
+      _commandsSent.add((nodeId: target.id, cmd: 'IIS:CHRISTIE'));
+    }
+    return ok;
+  }
+
+  /// Refreshes a Christie projector's live power state via its Christie session
+  /// (never NTCONTROL) so Signal Watch can confirm a dropout.
+  Future<PowerStatus?> confirmChristiePowerStatus(ProjectorNode node) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      return null;
+    }
+    final telemetry = await (_driverRegistry.forNode(target) as ChristieDriver)
+        .refreshTelemetry(target);
+    return telemetry?.powerStatus;
+  }
+
+  /// Captures a Christie projector's shutter and test pattern via its Christie
+  /// driver for Alignment mode.
+  Future<({bool wasOpen, String? pattern})?> captureChristieAlignmentState(
+    ProjectorNode node,
+  ) async {
+    final target = _currentEndpoint(node);
+    if (target == null || target.brand != ProjectorBrand.christie) {
+      return null;
+    }
+    return (_driverRegistry.forNode(target) as ChristieDriver)
+        .readAlignmentState(target);
+  }
+
+  /// Sends an Alignment mode command (`OSH:0`, `OSH:1`, `OTS:xx`) to a Christie
+  /// projector via its Christie driver (never NTCONTROL).
+  Future<bool> sendChristieAlignmentCommand(
+    ProjectorNode node,
+    String cmd,
+  ) async {
+    if (node.brand != ProjectorBrand.christie) return false;
+    return _driverRegistry.forNode(node).sendLegacyCommand(node, cmd);
   }
 
   Future<List<int>> freeChristieWarpSlots(

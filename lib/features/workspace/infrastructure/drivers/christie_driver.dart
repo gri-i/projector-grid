@@ -289,10 +289,214 @@ class ChristieDriver implements ProjectorDriver {
     return _session(node).settingsAction(network: settings);
   }
 
+  static const Map<String, List<int>> _legacyTestPatterns = {
+    'OTS:00': [0], // Off
+    'OTS:01': [3], // White
+    'OTS:02': [5], // Black
+    'OTS:07': [1, 15], // Cross Hatch -> Grid / Square Grid
+    'OTS:70': [15, 1], // Cross Hatch Red -> Square Grid / Grid
+    'OTS:71': [15, 1],
+    'OTS:72': [15, 1],
+    'OTS:73': [15, 1],
+    'OTS:74': [15, 1],
+    'OTS:75': [15, 1],
+    'OTS:08': [9], // Color Bar Vert
+    'OTS:51': [10, 9], // Color Bar Horiz / Multi Color
+    'OTS:78': [21, 1], // Focus / Boresight
+    'OTS:59': [8], // Aspect Frame / Edge Blend
+  };
+
+  static const Map<int, String> _christieToLegacyPattern = {
+    0: 'OTS:00',
+    1: 'OTS:07',
+    3: 'OTS:01',
+    5: 'OTS:02',
+    8: 'OTS:59',
+    9: 'OTS:08',
+    10: 'OTS:51',
+    15: 'OTS:70',
+    21: 'OTS:78',
+  };
+
+  static final _lensStepPattern = RegExp(
+    r'^VXX:LNSI([2-5])=\+00([0-2])0([01])$',
+  );
+  static final _directChristiePattern = RegExp(
+    r'^CHRISTIE:([A-Z0-9+]+)(?:=(.*))?$',
+    caseSensitive: false,
+  );
+
+  static bool _isSupportedLegacyInput(String cmd) => const {
+    'IIS:HD1',
+    'IIS:HD2',
+    'IIS:DP1',
+    'IIS:SD1',
+    'IIS:SD2',
+    'IIS:DVI',
+  }.contains(cmd);
+
+  static bool supportsLegacyCommand(String command) {
+    final cmd = command.trim();
+    if (projectorCommandFromLegacy(cmd) != null) return true;
+    if (cmd == 'OOS:1' || cmd == 'OOS:0') return true;
+    if (cmd == 'VXX:LNSI1=+00001') return true;
+    if (_lensStepPattern.hasMatch(cmd)) return true;
+    if (_legacyTestPatterns.containsKey(cmd)) return true;
+    if (_isSupportedLegacyInput(cmd)) return true;
+    if (_directChristiePattern.hasMatch(cmd)) return true;
+    return false;
+  }
+
+  static String? legacyTestPatternFromChristie(Object? value) =>
+      value is int ? _christieToLegacyPattern[value] : null;
+
+  Future<({bool wasOpen, String? pattern})?> readAlignmentState(
+    ProjectorNode node,
+  ) async {
+    if (_disposed || node.brand != brand) return null;
+    try {
+      final session = _session(node);
+      final shu = await session.readMap('control:get', {'code': 'SHU'});
+      final shuVal = shu['value'];
+      if (shuVal != 0 && shuVal != 1) return null;
+      String? pattern;
+      try {
+        final itp = await readControl(node, 'ITP');
+        pattern = legacyTestPatternFromChristie(itp['value']);
+      } catch (_) {
+        pattern = null;
+      }
+      return (wasOpen: shuVal == 0, pattern: pattern);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> _sendLegacyTestPattern(ProjectorNode node, String cmd) async {
+    final candidates = _legacyTestPatterns[cmd];
+    if (candidates == null) return false;
+    try {
+      final itp = await readControl(node, 'ITP');
+      final list = (itp['list'] as List? ?? []).whereType<Map>().toList();
+      for (final idx in candidates) {
+        final available = list.any(
+          (item) => item['idx'] == idx && item['enabled'] != false,
+        );
+        if (available) {
+          return await setControl(node, 'ITP', idx);
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _sendLegacyInput(ProjectorNode node, String cmd) async {
+    final (RegExp family, int index) = switch (cmd) {
+      'IIS:HD1' => (RegExp(r'\bhdmi', caseSensitive: false), 0),
+      'IIS:HD2' => (RegExp(r'\bhdmi', caseSensitive: false), 1),
+      'IIS:DP1' => (RegExp(r'\b(?:dp|display\s*port)', caseSensitive: false), 0),
+      'IIS:SD1' => (RegExp(r'\bsdi', caseSensitive: false), 0),
+      'IIS:SD2' => (RegExp(r'\bsdi', caseSensitive: false), 1),
+      'IIS:DVI' => (RegExp(r'\bdvi', caseSensitive: false), 0),
+      _ => (RegExp(r'(?!)'), 0),
+    };
+    try {
+      final sin = await readControl(node, 'SIN');
+      final list = (sin['list'] as List? ?? [])
+          .whereType<Map>()
+          .where((item) => item['enabled'] != false && item['idx'] != null)
+          .toList();
+      final matches = [
+        for (final item in list)
+          if (family.hasMatch('${item['text'] ?? ''}')) item,
+      ];
+      if (index >= matches.length) return false;
+      return await setControl(node, 'SIN', matches[index]['idx']);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _sendLegacyLensStep(ProjectorNode node, RegExpMatch m) async {
+    final code = switch (m.group(1)) {
+      '2' => 'LHO',
+      '3' => 'LVO',
+      '4' => 'FCS',
+      '5' => 'ZOM',
+      _ => null,
+    };
+    if (code == null) return false;
+    final step = switch (m.group(2)) {
+      '0' => 1,
+      '1' => 10,
+      '2' => 100,
+      _ => 10,
+    };
+    final sign = m.group(3) == '0' ? 1 : -1;
+    try {
+      final current = await readControl(node, code);
+      if (current['enabled'] != true ||
+          current['value'] is! num ||
+          current['min'] is! num ||
+          current['max'] is! num) {
+        return false;
+      }
+      final next = ((current['value'] as num) + sign * step).clamp(
+        current['min'] as num,
+        current['max'] as num,
+      );
+      return await setControl(node, code, next);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _sendDirectChristie(ProjectorNode node, RegExpMatch m) async {
+    final code = m.group(1)!.toUpperCase();
+    final rawVal = m.group(2)?.trim();
+    if (rawVal == null || rawVal.isEmpty) {
+      return setControl(node, code, null);
+    }
+    final lower = rawVal.toLowerCase();
+    final Object value;
+    if (lower == 'true') {
+      value = true;
+    } else if (lower == 'false') {
+      value = false;
+    } else if (int.tryParse(rawVal) case final int i) {
+      value = i;
+    } else if (double.tryParse(rawVal) case final double d) {
+      value = d;
+    } else {
+      value = rawVal;
+    }
+    return setControl(node, code, value);
+  }
+
   @override
   Future<bool> sendLegacyCommand(ProjectorNode node, String command) async {
-    final normalized = projectorCommandFromLegacy(command);
-    return normalized != null && await sendCommand(node, normalized);
+    if (_disposed || node.brand != brand) return false;
+    final cmd = command.trim();
+    final normalized = projectorCommandFromLegacy(cmd);
+    if (normalized != null) return sendCommand(node, normalized);
+    if (cmd == 'OOS:1') return setControl(node, 'OSD', true);
+    if (cmd == 'OOS:0') return setControl(node, 'OSD', false);
+    if (cmd == 'VXX:LNSI1=+00001') return setControl(node, 'LCB+HOME', null);
+    if (_lensStepPattern.firstMatch(cmd) case final m?) {
+      return _sendLegacyLensStep(node, m);
+    }
+    if (_legacyTestPatterns.containsKey(cmd)) {
+      return _sendLegacyTestPattern(node, cmd);
+    }
+    if (_isSupportedLegacyInput(cmd)) {
+      return _sendLegacyInput(node, cmd);
+    }
+    if (_directChristiePattern.firstMatch(cmd) case final m?) {
+      return _sendDirectChristie(node, m);
+    }
+    return false;
   }
 
   @override

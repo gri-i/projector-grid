@@ -3,15 +3,19 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:xml/xml.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../../domain/christie_warp_map.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/twist_warp_preview.dart';
 import '../providers/project_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
+import 'dialog_title_bar.dart';
 
 class TwistEditorDialog extends ConsumerStatefulWidget {
   const TwistEditorDialog({super.key, required this.node});
@@ -483,98 +487,168 @@ class _TwistEditorDialogState extends ConsumerState<TwistEditorDialog> {
   @override
   Widget build(BuildContext context) {
     final selected = _selected == null ? null : _points[_selected!];
+    final t = AppText.of(context);
     return PopScope(
       canPop: !_busy && !_liveSending,
-      child: AlertDialog(
-        title: const Text('Twist Grid Editor'),
-        content: SizedBox(
-          width: 720,
-          height: 440,
+      child: Dialog(
+        clipBehavior: Clip.antiAlias,
+        backgroundColor: DialogSurfaces.of(context).body,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 820, maxHeight: 640),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_busy || _liveSending) const LinearProgressIndicator(),
-              if (_message != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Text(_message!),
-                ),
-              if (_source == null)
-                const Expanded(
-                  child: Center(
-                    child: Text(
-                      'Open a .twistx project to edit its control points.',
+              DialogTitleBar(
+                icon: Icons.grid_4x4,
+                title: 'Twist Grid Editor',
+                projectorId: widget.node.id,
+                closeEnabled: !_busy && !_liveSending,
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+                  child: DialogCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 10,
+                      children: [
+                        if (_source == null)
+                          Expanded(
+                            child: Center(
+                              child: Text(
+                                'Open a .twistx project to edit its control points.',
+                                style: t.description,
+                              ),
+                            ),
+                          )
+                        else ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  projectFileName(_source!),
+                                  style: t.cardTitle,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text('$_columns × $_rows', style: t.monoSmall),
+                            ],
+                          ),
+                          Expanded(child: _canvas()),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  _liveSlot != null
+                                      ? 'Live top-left X · ${_points.first.dx.toStringAsFixed(2)} px'
+                                      : selected == null
+                                      ? 'Drag a point to move it.'
+                                      : 'X ${selected.dx.toStringAsFixed(2)}   Y ${selected.dy.toStringAsFixed(2)}',
+                                  style: selected == null && _liveSlot == null
+                                      ? t.description
+                                      : t.monoSmall,
+                                ),
+                              ),
+                              if (_preview == null)
+                                Text(
+                                  'Large grid: straight-line preview.',
+                                  style: t.caption,
+                                ),
+                            ],
+                          ),
+                          if (_liveSlot != null)
+                            Slider(
+                              value: _points.first.dx,
+                              divisions: 100,
+                              label: '${_points.first.dx.toStringAsFixed(2)} px',
+                              onChanged: _setLiveX,
+                            )
+                          else if (!_supportsLive)
+                            Text(
+                              'Live Warp supports a 4096 × 2160 grid with only the top-left X at 0–1 px.',
+                              style: t.caption,
+                            ),
+                        ],
+                      ],
                     ),
                   ),
-                )
-              else ...[
-                Text('${projectFileName(_source!)} · $_columns × $_rows'),
-                Expanded(child: _canvas()),
-                Text(
-                  _liveSlot != null
-                      ? 'Live top-left X · ${_points.first.dx.toStringAsFixed(2)} px'
-                      : selected == null
-                      ? 'Drag a point to move it.'
-                      : 'X ${selected.dx.toStringAsFixed(2)}   Y ${selected.dy.toStringAsFixed(2)}',
                 ),
-                if (_liveSlot != null)
-                  Slider(
-                    value: _points.first.dx,
-                    divisions: 100,
-                    label: '${_points.first.dx.toStringAsFixed(2)} px',
-                    onChanged: _setLiveX,
-                  )
-                else if (_source != null && !_supportsLive)
-                  const Text(
-                    'Live Warp supports a 4096 × 2160 grid with only the top-left X at 0–1 px.',
+              ),
+              DialogFooter(
+                message: _busy || _liveSending
+                    ? SentRightAwayNote(
+                        loading: true,
+                        text: _liveSending
+                            ? 'Sending live warp…'
+                            : 'Working with warp map…',
+                      )
+                    : _message != null
+                    ? SentRightAwayNote(text: _message, tone: FooterTone.note)
+                    : null,
+                actions: [
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: TextButton(
+                      style: RingFocus.style(),
+                      onPressed: _busy || _liveSlot != null || _source == null
+                          ? null
+                          : () => setState(() {
+                              _points = List.of(_original);
+                              _selected = null;
+                            }),
+                      child: const Text('Reset edits'),
+                    ),
                   ),
-                if (_preview == null)
-                  const Text('Large grid: straight-line preview.'),
-              ],
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: OutlinedButton(
+                      style: RingFocus.style(),
+                      onPressed: _busy || _liveSlot != null ? null : _open,
+                      child: const Text('Open .twistx'),
+                    ),
+                  ),
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: OutlinedButton(
+                      style: RingFocus.style(),
+                      onPressed: _busy || _liveSlot != null
+                          ? null
+                          : _applyWarpFile,
+                      child: const Text('Apply C4TW…'),
+                    ),
+                  ),
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: FilledButton.tonal(
+                      style: RingFocus.style(),
+                      onPressed: _liveSlot != null
+                          ? () => _stopLive()
+                          : _supportsLive && !_busy && !_liveSending
+                          ? _startLive
+                          : null,
+                      child: Text(
+                        _liveSlot == null
+                            ? 'Start Live Warp'
+                            : 'Stop Live Warp',
+                      ),
+                    ),
+                  ),
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: FilledButton(
+                      style: RingFocus.style(),
+                      onPressed: _busy || _liveSlot != null || _source == null
+                          ? null
+                          : _save,
+                      child: const Text('Save copy'),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: _busy || _liveSending
-                ? null
-                : () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-          TextButton(
-            onPressed: _busy || _liveSlot != null || _source == null
-                ? null
-                : () => setState(() {
-                    _points = List.of(_original);
-                    _selected = null;
-                  }),
-            child: const Text('Reset edits'),
-          ),
-          OutlinedButton(
-            onPressed: _busy || _liveSlot != null ? null : _open,
-            child: const Text('Open .twistx'),
-          ),
-          OutlinedButton(
-            onPressed: _busy || _liveSlot != null ? null : _applyWarpFile,
-            child: const Text('Apply C4TW…'),
-          ),
-          FilledButton(
-            onPressed: _busy || _liveSlot != null || _source == null
-                ? null
-                : _save,
-            child: const Text('Save copy'),
-          ),
-          FilledButton.tonal(
-            onPressed: _liveSlot != null
-                ? () => _stopLive()
-                : _supportsLive && !_busy && !_liveSending
-                ? _startLive
-                : null,
-            child: Text(
-              _liveSlot == null ? 'Start Live Warp' : 'Stop Live Warp',
-            ),
-          ),
-        ],
       ),
     );
   }

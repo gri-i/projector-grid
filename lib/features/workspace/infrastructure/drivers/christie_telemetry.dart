@@ -122,10 +122,26 @@ class ChristieTelemetryState {
   ProjectorTelemetry snapshot({
     ConnectionStatus connectionStatus = ConnectionStatus.connected,
   }) {
-    String field(String group, bool Function(String) matches) {
-      for (final item in _groups[group]?.values ?? <Map>[]) {
-        if (matches('${item['desc'] ?? ''}'.toLowerCase())) {
-          return '${item['value'] ?? '-'}';
+    String fieldByIdxOrText(
+      String group,
+      List<int> indices,
+      bool Function(String) matches,
+    ) {
+      final groupItems = _groups[group];
+      if (groupItems != null) {
+        for (final idx in indices) {
+          final raw = groupItems[idx]?['value'];
+          final text = raw == null ? '' : '$raw'.trim();
+          if (text.isNotEmpty && text != '-' && text != 'N/A') {
+            return text;
+          }
+        }
+        for (final item in groupItems.values) {
+          if (matches('${item['desc'] ?? ''}'.toLowerCase())) {
+            final raw = item['value'];
+            final text = raw == null ? '' : '$raw'.trim();
+            return text.isEmpty ? '-' : text;
+          }
         }
       }
       return '-';
@@ -197,22 +213,27 @@ class ChristieTelemetryState {
           _selectedInput?.toString() ??
           '-',
       signal: signal,
-      // Descriptions are localized by the projector. These Russian labels
-      // were verified on Griffyn 4K35-RGB and M 4K25 RGB; keep English support.
-      runtime: field(
+      // Use stable numeric status indices verified on Christie firmware first
+      // so telemetry works in any projector UI language; keep EN/RU text
+      // fallback for models whose status tables use different indices.
+      runtime: fieldByIdxOrText(
         'SYST',
+        const [0],
         (s) => s == 'projector hours' || s == 'часы работы проектора',
       ),
-      intakeTemp: field(
+      intakeTemp: fieldByIdxOrText(
         'TEMP',
+        const [2],
         (s) => s.contains('air intake') || s.contains('на входе воздуха'),
       ),
-      exhaustTemp: field(
+      exhaustTemp: fieldByIdxOrText(
         'TEMP',
+        const [],
         (s) => s.contains('exhaust') || s.contains('на выходе воздуха'),
       ),
-      acVoltage: field(
+      acVoltage: fieldByIdxOrText(
         'SYST',
+        const [27],
         (s) =>
             (s.contains('power supply') && s.contains('inlet voltage')) ||
             (s.contains('источник') && s.contains('входное напряжение')),

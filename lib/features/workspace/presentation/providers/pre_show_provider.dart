@@ -70,6 +70,7 @@ class PreShow extends _$PreShow {
   // regular poll cycle starts on it: isPolling only says a cycle is running
   // right now, not that one is about to claim this specific node next.
   Future<String?> _sendPsmi(ProjectorNode n) async {
+    if (n.brand != ProjectorBrand.panasonic) return null;
     final workspace = ref.read(workspaceProvider.notifier);
     final deadline = DateTime.now().add(const Duration(seconds: 5));
     var claimed = workspace.claimNodeForExternalPoll(n.id);

@@ -1,11 +1,12 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../domain/command_source.dart';
 import '../../domain/projector_command.dart';
 import '../../domain/projector_node.dart';
 import '../providers/selection_provider.dart';
 import '../providers/workspace_provider.dart';
+import 'common/confirm_dialog.dart';
 
 /// Manual UI commands only. Automation retains its explicitly configured flow.
 Future<void> sendSelectedCommand(
@@ -36,42 +37,26 @@ Future<void> sendSelectedCommand(
   final confirmed = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (context) => AlertDialog(
-      icon: const Icon(Icons.power_settings_new),
-      title: Text(
-        targets.length == 1
-            ? 'Turn off projector?'
-            : 'Turn off ${targets.length} projectors?',
-      ),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Are you sure you want to turn off the following projectors? They will enter standby and the image will disappear.',
-              ),
-              const SizedBox(height: 16),
-              for (final node in targets)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text('${node.name}\n${node.ipAddress}'),
-                ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          autofocus: true,
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Turn off'),
+    builder: (_) => ConfirmDialog<bool>(
+      icon: Icons.power_settings_new,
+      destructive: true,
+      escapeValue: false,
+      guardPresses: true,
+      title: targets.length == 1
+          ? 'Turn off projector?'
+          : 'Turn off ${targets.length} projectors?',
+      subtitle:
+          'They will enter standby and the image will disappear.',
+      targets: [
+        for (final node in targets)
+          ConfirmTarget(model: node.name, address: node.ipAddress),
+      ],
+      actions: const [
+        ConfirmAction(label: 'Cancel', value: false),
+        ConfirmAction(
+          label: 'Turn off',
+          value: true,
+          kind: ConfirmActionKind.destructive,
         ),
       ],
     ),

@@ -1,12 +1,16 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../../domain/projector_node.dart';
 import '../../infrastructure/drivers/christie_driver.dart';
 import '../providers/workspace_provider.dart';
+import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
+import 'dialog_title_bar.dart';
 import 'twist_editor_dialog.dart';
 
 Future<void> openChristieWeb(ProjectorNode node) => openProjectorWeb(node);
@@ -101,97 +105,158 @@ class _ChristieMenuDialogState extends ConsumerState<ChristieMenuDialog> {
   @override
   Widget build(BuildContext context) {
     ref.watch(workspaceProvider);
-    return AlertDialog(
-      title: Text(
-        '${widget.title}\n${widget.node.name} · ${widget.node.ipAddress}',
-      ),
-      content: SizedBox(
-        width: 620,
-        height: 520,
+    final t = AppText.of(context);
+    final cs = Theme.of(context).colorScheme;
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      backgroundColor: DialogSurfaces.of(context).body,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640, maxHeight: 620),
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_busy) const LinearProgressIndicator(),
-            if (_message != null)
-              Padding(padding: const EdgeInsets.all(8), child: Text(_message!)),
+            DialogTitleBar(
+              icon: Icons.tune,
+              title: widget.title,
+              projectorId: widget.node.id,
+              closeEnabled: !_busy,
+            ),
             Expanded(
               child: FutureBuilder<List<Map<String, dynamic>>>(
                 future: _items,
                 builder: (context, snapshot) {
                   if (snapshot.hasError) {
-                    return const Center(
-                      child: Text(
-                        'Could not read settings. Check the connection and refresh.',
+                    return Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          'Could not read settings. Check the connection and refresh.',
+                          style: t.description,
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     );
                   }
                   if (!snapshot.hasData) {
                     return const Center(child: CircularProgressIndicator());
                   }
-                  if (snapshot.data!.isEmpty) {
-                    return const Center(child: Text('No settings available.'));
-                  }
                   final items = snapshot.data!;
-                  return ListView(
-                    children: [
-                      ...items.map(_tile),
-                      if (widget.code == 'MMM+GEOM')
-                        ListTile(
-                          leading: const Icon(Icons.edit_outlined),
-                          title: const Text('Twist Grid Editor'),
-                          subtitle: const Text(
-                            'Edit control points and save a .twistx copy',
-                          ),
-                          onTap: _busy
-                              ? null
-                              : () => showDialog<void>(
-                                  context: context,
-                                  builder: (_) =>
-                                      TwistEditorDialog(node: widget.node),
-                                ),
+                  if (items.isEmpty && widget.code != 'MMM+GEOM') {
+                    return Center(
+                      child: Text('No settings available.', style: t.description),
+                    );
+                  }
+                  final rows = <Widget>[
+                    ...items.map(_tile),
+                    if (widget.code == 'MMM+GEOM')
+                      ListTile(
+                        leading: const DialogIconTile(
+                          Icons.edit_outlined,
+                          size: 30,
                         ),
-                      if (widget.code == 'MMM+GEOM' &&
-                          items.any((item) => item['code'] == 'WRP+SLCT'))
-                        ListTile(
-                          leading: const Icon(Icons.grid_on),
-                          title: const Text('Twist maps'),
-                          subtitle: const Text(
-                            'Select a warp reported by the projector',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: _busy ? null : _openTwistMaps,
+                        title: Text('Twist Grid Editor', style: t.body),
+                        subtitle: Text(
+                          'Edit control points and save a .twistx copy',
+                          style: t.description,
                         ),
-                    ],
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _busy
+                            ? null
+                            : () => showDialog<void>(
+                                context: context,
+                                builder: (_) =>
+                                    TwistEditorDialog(node: widget.node),
+                              ),
+                      ),
+                    if (widget.code == 'MMM+GEOM' &&
+                        items.any((item) => item['code'] == 'WRP+SLCT'))
+                      ListTile(
+                        leading: const DialogIconTile(Icons.grid_on, size: 30),
+                        title: Text('Twist maps', style: t.body),
+                        subtitle: Text(
+                          'Select a warp reported by the projector',
+                          style: t.description,
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _busy ? null : _openTwistMaps,
+                      ),
+                  ];
+                  return DialogScrollBody(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
+                    child: DialogCard(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (var i = 0; i < rows.length; i++) ...[
+                            if (i > 0)
+                              Divider(
+                                height: 1,
+                                thickness: 1,
+                                color: cs.outlineVariant.withValues(alpha: 0.6),
+                              ),
+                            rows[i],
+                          ],
+                        ],
+                      ),
+                    ),
                   );
                 },
               ),
             ),
+            DialogFooter(
+              message: _busy
+                  ? const SentRightAwayNote(
+                      loading: true,
+                      text: 'Updating projector setting…',
+                    )
+                  : _message != null
+                  ? SentRightAwayNote(
+                      text: _message,
+                      tone:
+                          _message!.toLowerCase().contains('confirmed') ||
+                              _message!.toLowerCase().contains('accepted')
+                          ? FooterTone.done
+                          : FooterTone.failed,
+                    )
+                  : const SentRightAwayNote(),
+              actions: [
+                RingFocus(
+                  radius: RingFocus.buttonRadius,
+                  child: OutlinedButton.icon(
+                    style: RingFocus.style(),
+                    onPressed: _busy
+                        ? null
+                        : () async {
+                            try {
+                              await openChristieWeb(widget.node);
+                            } catch (_) {
+                              if (mounted) {
+                                setState(
+                                  () => _message = 'Could not open the browser.',
+                                );
+                              }
+                            }
+                          },
+                    icon: const Icon(Icons.open_in_browser, size: 16),
+                    label: const Text('Web interface'),
+                  ),
+                ),
+                RingFocus(
+                  radius: RingFocus.buttonRadius,
+                  child: FilledButton.tonalIcon(
+                    style: RingFocus.style(),
+                    onPressed: _busy ? null : _refresh,
+                    icon: const Icon(Icons.refresh, size: 16),
+                    label: const Text('Refresh'),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy
-              ? null
-              : () async {
-                  try {
-                    await openChristieWeb(widget.node);
-                  } catch (_) {
-                    if (mounted) {
-                      setState(() => _message = 'Could not open the browser.');
-                    }
-                  }
-                },
-          child: const Text('Web interface Christie'),
-        ),
-        TextButton(
-          onPressed: _busy ? null : _refresh,
-          child: const Text('Refresh'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-      ],
     );
   }
 
@@ -283,39 +348,93 @@ class _ChristieMenuDialogState extends ConsumerState<ChristieMenuDialog> {
       }).toList();
       final selection = await showDialog<int>(
         context: context,
-        builder: (context) => SimpleDialog(
-          title: Text('Twist maps · ${widget.node.name}'),
-          children: [
-            if (control['enabled'] != true || control['access'] != 2)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('Warp selection is currently unavailable.'),
-              ),
-            if (!options.any((option) => option['idx'] != 0))
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('The projector did not report any Twist options.'),
-              ),
-            for (final option in options)
-              SimpleDialogOption(
-                onPressed:
-                    control['enabled'] == true &&
-                        control['access'] == 2 &&
-                        option['idx'] != control['value']
-                    ? () => Navigator.pop(context, option['idx'] as int)
-                    : null,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    option['idx'] == 0 ? 'Off' : option['text'].toString(),
+        builder: (context) {
+          final t = AppText.of(context);
+          final cs = Theme.of(context).colorScheme;
+          return Dialog(
+            clipBehavior: Clip.antiAlias,
+            backgroundColor: DialogSurfaces.of(context).body,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460, maxHeight: 500),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DialogTitleBar(
+                    icon: Icons.grid_on,
+                    title: 'Twist maps',
+                    projectorId: widget.node.id,
                   ),
-                  trailing: option['idx'] == control['value']
-                      ? const Icon(Icons.check_circle_outline)
-                      : null,
-                ),
+                  Flexible(
+                    child: DialogScrollBody(
+                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
+                      child: DialogCard(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (control['enabled'] != true ||
+                                control['access'] != 2)
+                              Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Text(
+                                  'Warp selection is currently unavailable.',
+                                  style: t.description,
+                                ),
+                              ),
+                            if (!options.any((option) => option['idx'] != 0))
+                              Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Text(
+                                  'The projector did not report any Twist options.',
+                                  style: t.description,
+                                ),
+                              ),
+                            for (var i = 0; i < options.length; i++) ...[
+                              if (i > 0)
+                                Divider(
+                                  height: 1,
+                                  thickness: 1,
+                                  color: cs.outlineVariant.withValues(
+                                    alpha: 0.6,
+                                  ),
+                                ),
+                              ListTile(
+                                title: Text(
+                                  options[i]['idx'] == 0
+                                      ? 'Off'
+                                      : options[i]['text'].toString(),
+                                  style: t.body,
+                                ),
+                                trailing:
+                                    options[i]['idx'] == control['value']
+                                    ? Icon(
+                                        Icons.check_circle_outline,
+                                        color: cs.primary,
+                                      )
+                                    : null,
+                                onTap:
+                                    control['enabled'] == true &&
+                                        control['access'] == 2 &&
+                                        options[i]['idx'] != control['value']
+                                    ? () => Navigator.pop(
+                                        context,
+                                        options[i]['idx'] as int,
+                                      )
+                                    : null,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-          ],
-        ),
+            ),
+          );
+        },
       );
       if (!mounted || selection == null) return;
       final target = ref
@@ -443,17 +562,20 @@ class _KeystoneDialogState extends State<_KeystoneDialog> {
   };
 
   Widget _field(
+    BuildContext context,
     String key,
     String label,
     Object? value,
     Object? min,
     Object? max,
-  ) => Padding(
-    padding: const EdgeInsets.all(6),
+  ) => LabeledField(
+    label: label,
+    help: FieldHelp('$min to $max'),
     child: TextFormField(
       initialValue: value?.toString(),
+      style: monoFieldStyle,
       keyboardType: const TextInputType.numberWithOptions(signed: true),
-      decoration: InputDecoration(labelText: label, helperText: '$min to $max'),
+      decoration: dialogFieldDecoration(context),
       validator: (text) {
         final parsed = int.tryParse(text?.trim() ?? '');
         return parsed != null &&
@@ -468,71 +590,91 @@ class _KeystoneDialogState extends State<_KeystoneDialog> {
     ),
   );
 
+  void _apply() {
+    if (!_form.currentState!.validate()) return;
+    _form.currentState!.save();
+    Navigator.pop(context, _values);
+  }
+
   @override
   Widget build(BuildContext context) {
     final points = widget.current['points'];
-    return AlertDialog(
-      title: Text('Keystone · ${widget.name}'),
-      content: SizedBox(
-        width: 440,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _form,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (points is Map) ...[
-                  for (final entry in _corners.entries)
-                    if (points[entry.key] case final Map point)
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(entry.value),
-                          Row(
-                            children: [
-                              for (final axis in ['x', 'y'])
-                                Expanded(
-                                  child: _field(
-                                    '${entry.key}${axis.toUpperCase()}',
-                                    axis.toUpperCase(),
-                                    point[axis],
-                                    point['${axis}Min'],
-                                    point['${axis}Max'],
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ],
-                      ),
-                ] else
-                  _field(
-                    'value',
-                    widget.current['mode'] == 'vertical'
-                        ? 'Vertical'
-                        : 'Horizontal',
-                    widget.current['value'],
-                    widget.current['min'],
-                    widget.current['max'],
-                  ),
-              ],
+    final t = AppText.of(context);
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      backgroundColor: DialogSurfaces.of(context).body,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DialogTitleBar(
+              icon: Icons.crop_free,
+              title: 'Keystone',
+              subtitle: widget.name,
+              plainSubtitle: true,
             ),
-          ),
+            Flexible(
+              child: DialogScrollBody(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                child: Form(
+                  key: _form,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 12,
+                    children: [
+                      if (points is Map) ...[
+                        for (final entry in _corners.entries)
+                          if (points[entry.key] case final Map point)
+                            DialogCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 10,
+                                children: [
+                                  Text(entry.value, style: t.cardTitle),
+                                  Row(
+                                    spacing: 12,
+                                    children: [
+                                      for (final axis in ['x', 'y'])
+                                        Expanded(
+                                          child: _field(
+                                            context,
+                                            '${entry.key}${axis.toUpperCase()}',
+                                            axis.toUpperCase(),
+                                            point[axis],
+                                            point['${axis}Min'],
+                                            point['${axis}Max'],
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                      ] else
+                        DialogCard(
+                          child: _field(
+                            context,
+                            'value',
+                            widget.current['mode'] == 'vertical'
+                                ? 'Vertical'
+                                : 'Horizontal',
+                            widget.current['value'],
+                            widget.current['min'],
+                            widget.current['max'],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            DialogFooter(actionLabel: 'Apply', onAction: _apply),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (!_form.currentState!.validate()) return;
-            _form.currentState!.save();
-            Navigator.pop(context, _values);
-          },
-          child: const Text('Apply'),
-        ),
-      ],
     );
   }
 }
@@ -560,85 +702,141 @@ class _ChristieValueDialogState extends State<_ChristieValueDialog> {
     super.dispose();
   }
 
+  void _apply() {
+    final c = widget.control;
+    final type = c['type'] as int;
+    if (type >= 200 && type <= 204) {
+      final parsed = num.tryParse(_text.text.replaceAll(',', '.'));
+      if (parsed == null ||
+          !parsed.isFinite ||
+          c['min'] is! num ||
+          c['max'] is! num ||
+          parsed * _scale < (c['min'] as num) ||
+          parsed * _scale > (c['max'] as num)) {
+        setState(() => _error = 'Enter a number within the specified range');
+        return;
+      }
+      _value = (parsed * _scale).round();
+    }
+    Navigator.pop(context, _ControlValue(type == 500 ? null : _value));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = widget.control;
     final type = c['type'] as int;
-    return AlertDialog(
-      title: Text(c['label']?.toString() ?? c['code'].toString()),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (c['confirm'] is String) Text(c['confirm'] as String),
-              if (type == 500) const Text('Run this action on the projector?'),
-              if (type == 100)
-                SwitchListTile(
-                  title: const Text('Enabled'),
-                  value: _value == true,
-                  onChanged: (v) => setState(() => _value = v),
+    final t = AppText.of(context);
+    final cs = Theme.of(context).colorScheme;
+    final options = (c['list'] as List? ?? []).whereType<Map>().toList();
+    return Dialog(
+      clipBehavior: Clip.antiAlias,
+      backgroundColor: DialogSurfaces.of(context).body,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460, maxHeight: 540),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DialogTitleBar(
+              icon: Icons.tune,
+              title: c['label']?.toString() ?? c['code'].toString(),
+            ),
+            Flexible(
+              child: DialogScrollBody(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                child: DialogCard(
+                  padding: type >= 400 && type <= 414
+                      ? const EdgeInsets.symmetric(vertical: 4)
+                      : const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: type >= 400 && type <= 414 ? 0 : 12,
+                    children: [
+                      if (c['confirm'] is String)
+                        Padding(
+                          padding: type >= 400 && type <= 414
+                              ? const EdgeInsets.all(14)
+                              : EdgeInsets.zero,
+                          child: Text(
+                            c['confirm'] as String,
+                            style: t.description,
+                          ),
+                        ),
+                      if (type == 500)
+                        Text(
+                          'Run this action on the projector?',
+                          style: t.description,
+                        ),
+                      if (type == 100)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('Enabled', style: t.body),
+                          value: _value == true,
+                          onChanged: (v) => setState(() => _value = v),
+                        ),
+                      if (type >= 400 && type <= 414)
+                        for (var i = 0; i < options.length; i++) ...[
+                          if (i > 0)
+                            Divider(
+                              height: 1,
+                              thickness: 1,
+                              color: cs.outlineVariant.withValues(alpha: 0.6),
+                            ),
+                          ListTile(
+                            title: Text(
+                              options[i]['text']?.toString() ??
+                                  '${options[i]['idx']}',
+                              style: t.body,
+                            ),
+                            leading: Icon(
+                              _value == options[i]['idx']
+                                  ? Icons.radio_button_checked
+                                  : Icons.radio_button_off,
+                              color: _value == options[i]['idx']
+                                  ? cs.primary
+                                  : cs.onSurfaceVariant,
+                            ),
+                            enabled: options[i]['enabled'] != false,
+                            onTap: options[i]['enabled'] == false
+                                ? null
+                                : () => setState(
+                                    () => _value = options[i]['idx'],
+                                  ),
+                          ),
+                        ],
+                      if (type >= 200 && type <= 204)
+                        LabeledField(
+                          label: 'Value',
+                          error: _error != null,
+                          help: _error != null
+                              ? FieldHelp(_error!, tone: FieldHelpTone.error)
+                              : FieldHelp(
+                                  '${c['min'] is num ? (c['min'] as num) / _scale : '?'} … ${c['max'] is num ? (c['max'] as num) / _scale : '?'}',
+                                ),
+                          child: TextField(
+                            controller: _text,
+                            style: monoFieldStyle,
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                              signed: true,
+                            ),
+                            decoration: dialogFieldDecoration(
+                              context,
+                              error: _error != null,
+                            ),
+                            onSubmitted: (_) => _apply(),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
-              if (type >= 400 && type <= 414)
-                for (final item in (c['list'] as List? ?? []).whereType<Map>())
-                  ListTile(
-                    title: Text(item['text']?.toString() ?? '${item['idx']}'),
-                    leading: Icon(
-                      _value == item['idx']
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_off,
-                    ),
-                    enabled: item['enabled'] != false,
-                    onTap: item['enabled'] == false
-                        ? null
-                        : () => setState(() => _value = item['idx']),
-                  ),
-              if (type >= 200 && type <= 204)
-                TextField(
-                  controller: _text,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Value',
-                    helperText:
-                        '${c['min'] is num ? (c['min'] as num) / _scale : '?'} … ${c['max'] is num ? (c['max'] as num) / _scale : '?'}',
-                    errorText: _error,
-                  ),
-                ),
-            ],
-          ),
+              ),
+            ),
+            DialogFooter(actionLabel: 'Apply', onAction: _apply),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (type >= 200 && type <= 204) {
-              final parsed = num.tryParse(_text.text.replaceAll(',', '.'));
-              if (parsed == null ||
-                  !parsed.isFinite ||
-                  c['min'] is! num ||
-                  c['max'] is! num ||
-                  parsed * _scale < (c['min'] as num) ||
-                  parsed * _scale > (c['max'] as num)) {
-                setState(
-                  () => _error = 'Enter a number within the specified range',
-                );
-                return;
-              }
-              _value = (parsed * _scale).round();
-            }
-            Navigator.pop(context, _ControlValue(type == 500 ? null : _value));
-          },
-          child: const Text('Apply'),
-        ),
-      ],
     );
   }
 }

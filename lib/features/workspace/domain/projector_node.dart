@@ -61,7 +61,8 @@ ConnectionStatus worstConnection(Iterable<ConnectionStatus> statuses) {
 bool isUnusableSignalValue(String? raw) {
   if (raw == null || raw.isEmpty) return true;
   if (raw == '-' || raw == 'Timeout' || raw == 'ER401') return true;
-  return raw.toUpperCase() == 'NO SIGNAL';
+  final upper = raw.toUpperCase();
+  return upper == 'NO SIGNAL' || upper == 'SIGNAL UNKNOWN';
 }
 
 @freezed

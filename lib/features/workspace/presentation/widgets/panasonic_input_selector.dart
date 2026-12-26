@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/panasonic_inputs.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../domain/panel_item_face.dart';
 import '../../domain/projector_node.dart';
 import '../providers/workspace_provider.dart';
-import 'projector_control_style.dart';
+import 'control_bar/control_bar_parts.dart';
+import 'control_bar/control_bar_tab_row.dart' show PanelRoundButton;
 
 class PanasonicInputSelector extends ConsumerStatefulWidget {
   const PanasonicInputSelector({super.key, required this.nodes});
@@ -169,19 +172,19 @@ class _PanasonicInputSelectorState
         : choices.isEmpty
         ? 'The selected projectors have no matching inputs.'
         : _message;
+    final t = AppText.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      spacing: 12,
       children: [
         Row(
           children: [
-            const Expanded(
-              child: ProjectorControlSection('Input', Icons.input),
-            ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
+            Expanded(child: Text('Available inputs', style: t.cardTitle)),
+            PanelRoundButton(
+              icon: Icons.refresh,
               tooltip: 'Refresh inputs',
               onPressed: _loading || _switching ? null : _load,
-              icon: const Icon(Icons.refresh, size: 18),
             ),
           ],
         ),
@@ -192,24 +195,24 @@ class _PanasonicInputSelectorState
             crossAxisCount: 2,
             crossAxisSpacing: 8,
             mainAxisSpacing: 8,
-            mainAxisExtent: 36,
+            mainAxisExtent: ControlBarMetrics.commandButtonHeight,
             children: [
               for (final (input, targets) in choices)
-                ProjectorControlButton(
-                  input.name,
-                  Icons.cable,
-                  _switching ? null : () => _select(targets),
-                  active: targets.entries.every(
+                CommandButton(
+                  label: input.name,
+                  icon: Icons.cable,
+                  alignStart: true,
+                  tooltipWhenCut: true,
+                  mark: targets.entries.every(
                     (entry) => _current[entry.key] == entry.value.id,
-                  ),
+                  )
+                      ? PanelButtonMark.current
+                      : null,
+                  onPressed: _switching ? null : () => _select(targets),
                 ),
             ],
           ),
-        if (status != null)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(status, style: Theme.of(context).textTheme.bodySmall),
-          ),
+        if (status != null) Text(status, style: t.description),
       ],
     );
   }

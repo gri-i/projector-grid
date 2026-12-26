@@ -11,6 +11,7 @@ import '../providers/workspace_provider.dart';
 import 'christie_controls.dart';
 import 'christie_settings_dialog.dart';
 import 'common/app_dropdown.dart';
+import 'common/confirm_dialog.dart';
 import 'common/segmented_tabs.dart';
 import 'common/status_pill.dart';
 import 'confirm_projector_command.dart';
@@ -1215,19 +1216,22 @@ class _ChristieControlBarState extends ConsumerState<ChristieControlBar> {
     if (_mixed || nodes.isEmpty) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(
-          '${nodes.map((n) => '${n.name} · ${n.ipAddress}').join('\n')}\nThe image position will change on all selected projectors.',
-        ),
+      builder: (_) => ConfirmDialog<bool>(
+        icon: code == 'LCB+HOME' ? Icons.home_outlined : Icons.tune,
+        escapeValue: false,
+        title: title,
+        subtitle:
+            'The image position will change on all selected projectors.',
+        targets: [
+          for (final n in nodes)
+            ConfirmTarget(model: n.name, address: n.ipAddress),
+        ],
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
+          const ConfirmAction(label: 'Cancel', value: false),
+          ConfirmAction(
+            label: action,
+            value: true,
+            kind: ConfirmActionKind.filled,
           ),
         ],
       ),

@@ -97,6 +97,7 @@ class _Managed {
   final int project;
   final String id;
   final String name;
+  final ProjectorBrand brand;
   final String ip;
   final int port;
   final String login;
@@ -111,6 +112,7 @@ class _Managed {
     required this.project,
     required this.id,
     required this.name,
+    required this.brand,
     required this.ip,
     required this.port,
     required this.login,
@@ -119,6 +121,18 @@ class _Managed {
     required this.pattern,
     required this.fade,
   });
+
+  ProjectorNode toSnapshotNode() => ProjectorNode(
+    id: id,
+    name: name,
+    brand: brand,
+    ipAddress: ip,
+    port: port,
+    login: login,
+    password: password,
+    x: 0,
+    y: 0,
+  );
 }
 
 /// Alignment mode: one focused projector open with
@@ -471,13 +485,20 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   }
 
   Future<bool> _send(_Managed m, String cmd) async {
-    final ok = await _protocol.sendCommand(
-      m.ip,
-      m.port,
-      m.login,
-      m.password,
-      cmd,
-    );
+    final bool ok;
+    if (m.brand == ProjectorBrand.christie) {
+      ok = await ref
+          .read(workspaceProvider.notifier)
+          .sendChristieAlignmentCommand(m.toSnapshotNode(), cmd);
+    } else {
+      ok = await _protocol.sendCommand(
+        m.ip,
+        m.port,
+        m.login,
+        m.password,
+        cmd,
+      );
+    }
     // Also what keeps the callers' own follow-ups (state reads, log lines)
     // off a disposed container: they only run on a true result or after this.
     if (!ref.mounted) return false;
@@ -521,6 +542,25 @@ class AlignmentNotifier extends _$AlignmentNotifier {
   /// Null when the shutter can't be read — without it the projector can't
   /// be restored, so it stays out of the mode.
   Future<_Managed?> _capture(ProjectorNode n, int project) async {
+    if (n.brand == ProjectorBrand.christie) {
+      final captured = await ref
+          .read(workspaceProvider.notifier)
+          .captureChristieAlignmentState(n);
+      if (captured == null) return null;
+      return _Managed(
+        project: project,
+        id: n.id,
+        name: n.name,
+        brand: n.brand,
+        ip: n.ipAddress,
+        port: n.port,
+        login: n.login,
+        password: n.password,
+        wasOpen: captured.wasOpen,
+        pattern: captured.pattern,
+        fade: null,
+      );
+    }
     Future<String?> query(String cmd) =>
         _protocol.sendRawCommand(n.ipAddress, n.port, n.login, n.password, cmd);
     final shutter = await query('QSH');
@@ -536,6 +576,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
       project: project,
       id: n.id,
       name: n.name,
+      brand: n.brand,
       ip: n.ipAddress,
       port: n.port,
       login: n.login,
@@ -600,6 +641,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
     final pending = ref.read(appSettingsProvider).pendingFadeRestores;
     if (pending.isEmpty) return;
     for (final n in nodes) {
+      if (n.brand != ProjectorBrand.panasonic) continue;
       final fade = pending[n.ipAddress];
       if (fade == null ||
           !_isReachable(n) ||
@@ -611,6 +653,7 @@ class AlignmentNotifier extends _$AlignmentNotifier {
         project: _project(),
         id: n.id,
         name: n.name,
+        brand: n.brand,
         ip: n.ipAddress,
         port: n.port,
         login: n.login,

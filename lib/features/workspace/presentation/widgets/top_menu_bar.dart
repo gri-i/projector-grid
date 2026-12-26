@@ -21,7 +21,9 @@ import 'about_dialog.dart';
 import 'twist_editor_dialog.dart';
 import 'update_dialog.dart';
 import 'common/confirm_dialog.dart';
+import 'common/dialog_parts.dart';
 import 'common/menu_check_gutter.dart';
+import 'dialog_title_bar.dart';
 import 'control_bar/answer_guard.dart' show swallowHeldAnswerKeys;
 import 'add_projector_dialog.dart';
 import 'projector_network_setup_dialog.dart';
@@ -179,20 +181,35 @@ class TopMenuBar extends ConsumerWidget {
         .toList();
     await showDialog<void>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Panasonic PJLink Inputs'),
-        content: SizedBox(
-          width: 360,
-          child: nodes.isEmpty
-              ? const Text('Select one or more Panasonic projectors first.')
-              : PanasonicInputSelector(nodes: nodes),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+      builder: (ctx) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        backgroundColor: DialogSurfaces.of(ctx).body,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const DialogTitleBar(
+                icon: Icons.input,
+                title: 'Panasonic PJLink Inputs',
+              ),
+              Flexible(
+                child: DialogScrollBody(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                  child: DialogCard(
+                    child: nodes.isEmpty
+                        ? Text(
+                            'Select one or more Panasonic projectors first.',
+                            style: AppText.of(ctx).description,
+                          )
+                        : PanasonicInputSelector(nodes: nodes),
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -219,27 +236,46 @@ class TopMenuBar extends ConsumerWidget {
     final controller = TextEditingController();
     final servicePassword = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Start four-lamp mode'),
-        content: TextField(
-          controller: controller,
-          obscureText: true,
-          keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'Service password',
-            helperText: 'Used only for this operation and not saved',
+      builder: (ctx) => Dialog(
+        clipBehavior: Clip.antiAlias,
+        backgroundColor: DialogSurfaces.of(ctx).body,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const DialogTitleBar(
+                icon: Icons.lightbulb_outline,
+                title: 'Start four-lamp mode',
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                child: DialogCard(
+                  child: LabeledField(
+                    label: 'Service password',
+                    help: const FieldHelp(
+                      'Used only for this operation and not saved',
+                    ),
+                    child: TextField(
+                      controller: controller,
+                      autofocus: true,
+                      obscureText: true,
+                      style: monoFieldStyle,
+                      keyboardType: TextInputType.number,
+                      decoration: dialogFieldDecoration(ctx),
+                      onSubmitted: (v) => Navigator.pop(ctx, v),
+                    ),
+                  ),
+                ),
+              ),
+              DialogFooter(
+                actionLabel: 'Start',
+                onAction: () => Navigator.pop(ctx, controller.text),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text),
-            child: const Text('Start'),
-          ),
-        ],
       ),
     );
     controller.dispose();

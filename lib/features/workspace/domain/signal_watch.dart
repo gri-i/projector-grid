@@ -12,8 +12,14 @@ enum SignalReading { present, absent, unknown }
 /// `ER401` a projector answers while it locks onto an input. `-` (never read)
 /// and other `ER` codes say nothing.
 SignalReading signalReadingOf(String display) {
-  if (display.toUpperCase() == 'NO SIGNAL') return SignalReading.absent;
-  if (display == '-' || display.isEmpty || display.startsWith('ER')) {
+  final upper = display.trim().toUpperCase();
+  if (upper == 'NO SIGNAL' || upper.startsWith('PARTIAL SIGNAL')) {
+    return SignalReading.absent;
+  }
+  if (upper == '-' ||
+      upper.isEmpty ||
+      upper == 'SIGNAL UNKNOWN' ||
+      upper.startsWith('ER')) {
     return SignalReading.unknown;
   }
   return SignalReading.present;

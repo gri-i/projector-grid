@@ -1,9 +1,13 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/theme/app_theme.dart';
 import '../../domain/christie_network.dart';
 import '../../domain/projector_node.dart';
 import '../providers/workspace_provider.dart';
+import 'common/dialog_parts.dart';
+import 'common/ring_focus.dart';
+import 'dialog_title_bar.dart';
 
 class ChristieSettingsDialog extends ConsumerStatefulWidget {
   const ChristieSettingsDialog({
@@ -68,7 +72,8 @@ class _SettingsState extends ConsumerState<ChristieSettingsDialog> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = 'Cannot read settings or action unavailable. Close and try again.';
+          _error =
+              'Cannot read settings or action unavailable. Close and try again.';
         });
       }
     }
@@ -129,98 +134,185 @@ class _SettingsState extends ConsumerState<ChristieSettingsDialog> {
   Widget build(BuildContext context) {
     final reset = widget.reset;
     final result = _result;
+    final cs = Theme.of(context).colorScheme;
+    final t = AppText.of(context);
+    final canApply =
+        !_loading && !_busy && (!reset || _confirm.text == 'RESET');
+
     return PopScope(
       canPop: !_busy,
-      child: AlertDialog(
-        title: Text(reset ? 'Factory reset' : 'Change IP address'),
-        content: SizedBox(
-          width: 430,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${widget.node.name}\n${ref.watch(workspaceProvider).where((n) => n.id == widget.node.id).firstOrNull?.ipAddress ?? widget.node.ipAddress}',
-                ),
-                const SizedBox(height: 16),
-                if (result != null)
-                  Text(switch (result) {
-                    ChristieSettingsResult.accepted =>
-                      reset
-                          ? 'Reset command accepted. User profiles, warps, blends and custom test patterns are removed. DHCP is enabled. Check the projector display or DHCP server for its new IP, then update it in the workspace.'
-                          : 'Network command accepted. The workspace now uses $_submittedIp and is reconnecting. If it remains offline, check the projector and your computer subnet.',
-                    ChristieSettingsResult.rejected => 'Command rejected or projector configuration changed. No automatic retry was made.',
-                    ChristieSettingsResult.unknown =>
-                      'Connection ended before confirmation. The command may have been applied. Check the projector before retrying.${reset ? ' The reset enables DHCP.' : ' The card now uses $_submittedIp and is reconnecting. If it remains offline, check the actual IP on the projector. The network command will not be repeated automatically.'}',
-                  })
-                else ...[
-                  if (reset) ...[
-                    const Text(
-                      'This restores factory settings and deletes user profiles, warps, blends and custom test patterns. Network settings return to DHCP and the projector may become unreachable at its current IP. This cannot be undone.',
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _confirm,
-                      enabled: !_loading && !_busy,
-                      decoration: const InputDecoration(
-                        labelText: 'Type RESET to confirm',
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ] else ...[
-                    const Text(
-                      'Apply a static IPv4 address to this projector. DHCP will be disabled. The connection will briefly drop.',
-                    ),
-                    for (final field in [
-                      ('IP address', _ip),
-                      ('Subnet mask', _mask),
-                      ('Gateway (0.0.0.0 for none)', _gateway),
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12),
-                        child: TextField(
-                          controller: field.$2,
-                          enabled: !_loading && !_busy,
-                          decoration: InputDecoration(labelText: field.$1),
+      child: Dialog(
+        clipBehavior: Clip.antiAlias,
+        backgroundColor: DialogSurfaces.of(context).body,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 500, maxHeight: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DialogTitleBar(
+                icon: reset ? Icons.restart_alt : Icons.lan_outlined,
+                title: reset ? 'Factory reset' : 'Change IP address',
+                projectorId: widget.node.id,
+                closeEnabled: !_busy,
+              ),
+              Flexible(
+                child: DialogScrollBody(
+                  padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 14,
+                    children: [
+                      if (result != null)
+                        DialogCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 8,
+                            children: [
+                              FieldHelp(
+                                switch (result) {
+                                  ChristieSettingsResult.accepted =>
+                                    reset
+                                        ? 'Reset command accepted'
+                                        : 'Network command accepted',
+                                  ChristieSettingsResult.rejected =>
+                                    'Command rejected',
+                                  ChristieSettingsResult.unknown =>
+                                    'Connection ended before confirmation',
+                                },
+                                tone: switch (result) {
+                                  ChristieSettingsResult.accepted =>
+                                    FieldHelpTone.success,
+                                  ChristieSettingsResult.rejected =>
+                                    FieldHelpTone.error,
+                                  ChristieSettingsResult.unknown =>
+                                    FieldHelpTone.warning,
+                                },
+                              ),
+                              Text(
+                                switch (result) {
+                                  ChristieSettingsResult.accepted =>
+                                    reset
+                                        ? 'User profiles, warps, blends and custom test patterns are removed. DHCP is enabled. Check the projector display or DHCP server for its new IP, then update it in the workspace.'
+                                        : 'The workspace now uses $_submittedIp and is reconnecting. If it remains offline, check the projector and your computer subnet.',
+                                  ChristieSettingsResult.rejected =>
+                                    'Command rejected or projector configuration changed. No automatic retry was made.',
+                                  ChristieSettingsResult.unknown =>
+                                    'The command may have been applied. Check the projector before retrying.${reset ? ' The reset enables DHCP.' : ' The card now uses $_submittedIp and is reconnecting. If it remains offline, check the actual IP on the projector. The network command will not be repeated automatically.'}',
+                                },
+                                style: t.description,
+                              ),
+                            ],
+                          ),
+                        )
+                      else ...[
+                        DialogCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            spacing: 14,
+                            children: [
+                              if (reset) ...[
+                                Text(
+                                  'This restores factory settings and deletes user profiles, warps, blends and custom test patterns. Network settings return to DHCP and the projector may become unreachable at its current IP. This cannot be undone.',
+                                  style: t.description,
+                                ),
+                                LabeledField(
+                                  label: 'Confirmation',
+                                  help: const FieldHelp(
+                                    'Type RESET to enable the reset action',
+                                  ),
+                                  child: TextField(
+                                    controller: _confirm,
+                                    enabled: !_loading && !_busy,
+                                    style: monoFieldStyle,
+                                    decoration: dialogFieldDecoration(
+                                      context,
+                                      hintText: 'RESET',
+                                    ),
+                                    onChanged: (_) => setState(() {}),
+                                  ),
+                                ),
+                              ] else ...[
+                                Text(
+                                  'Apply a static IPv4 address to this projector. DHCP will be disabled. The connection will briefly drop.',
+                                  style: t.description,
+                                ),
+                                for (final field in [
+                                  ('IP address', '192.168.0.100', _ip),
+                                  ('Subnet mask', '255.255.255.0', _mask),
+                                  (
+                                    'Gateway (0.0.0.0 for none)',
+                                    '0.0.0.0',
+                                    _gateway,
+                                  ),
+                                ])
+                                  LabeledField(
+                                    label: field.$1,
+                                    child: TextField(
+                                      controller: field.$3,
+                                      enabled: !_loading && !_busy,
+                                      style: monoFieldStyle,
+                                      decoration: dialogFieldDecoration(
+                                        context,
+                                        hintText: field.$2,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                              if (_error != null)
+                                FieldHelp(_error!, tone: FieldHelpTone.error),
+                            ],
+                          ),
                         ),
-                      ),
-                  ],
-                  if ((_loading && _error == null) || _busy)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 16),
-                      child: LinearProgressIndicator(),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              DialogFooter(
+                message: (_loading && _error == null) || _busy
+                    ? SentRightAwayNote(
+                        loading: true,
+                        text: _busy
+                            ? (reset
+                                  ? 'Sending factory reset…'
+                                  : 'Applying network settings…')
+                            : 'Reading current settings…',
+                      )
+                    : null,
+                actions: [
+                  RingFocus(
+                    radius: RingFocus.buttonRadius,
+                    child: TextButton(
+                      autofocus: reset,
+                      style: RingFocus.style(),
+                      onPressed: _busy ? null : () => Navigator.pop(context),
+                      child: Text(result == null ? 'Cancel' : 'Close'),
                     ),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
+                  ),
+                  if (result == null)
+                    RingFocus(
+                      radius: RingFocus.buttonRadius,
+                      child: FilledButton(
+                        style: RingFocus.style(
+                          reset
+                              ? FilledButton.styleFrom(
+                                  backgroundColor: cs.error,
+                                  foregroundColor: cs.onError,
+                                )
+                              : null,
+                        ),
+                        onPressed: canApply ? _apply : null,
+                        child: Text(
+                          reset ? 'Reset projector' : 'Apply static IP',
                         ),
                       ),
                     ),
                 ],
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-        actions: [
-          TextButton(
-            autofocus: reset,
-            onPressed: _busy ? null : () => Navigator.pop(context),
-            child: Text(result == null ? 'Cancel' : 'Close'),
-          ),
-          if (result == null)
-            FilledButton(
-              onPressed:
-                  _loading || _busy || (reset && _confirm.text != 'RESET')
-                  ? null
-                  : _apply,
-              child: Text(reset ? 'Reset projector' : 'Apply static IP'),
-            ),
-        ],
       ),
     );
   }
