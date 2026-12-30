@@ -161,7 +161,7 @@ final class PanelFileNotifierProvider
   }
 }
 
-String _$panelFileNotifierHash() => r'e02746a0e7cbd5ce3a4bc87d19cbbf241019a889';
+String _$panelFileNotifierHash() => r'7c2caf6ae29da761eb95604533ec9728f3627d1e';
 
 /// The export of the panel to a file and the import of one. The state is
 /// whether one of the two has its file dialog open or its file at work; a

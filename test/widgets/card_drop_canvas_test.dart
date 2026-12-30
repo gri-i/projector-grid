@@ -164,11 +164,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 65));
     final mid = cardTopLeft(tester, '1');
     expect(mid.dy, greaterThan(40), reason: 'sliding, not jumping');
-    expect(mid.dy, lessThan(160));
+    expect(mid.dy, lessThan(180));
 
     await tester.pumpAndSettle();
-    expect(cardTopLeft(tester, '1'), const Offset(400, 160));
-    expect(stored('1'), const Offset(400, 160));
+    expect(cardTopLeft(tester, '1'), const Offset(400, 180));
+    expect(stored('1'), const Offset(400, 180));
     expect(stored('2'), const Offset(400, 40));
     final a = tester.getRect(find.byKey(const ValueKey('1')));
     final b = tester.getRect(find.byKey(const ValueKey('2')));
@@ -240,7 +240,7 @@ void main() {
         '1',
       ], reason: 'selected, so it stays above the unselected card');
       await tester.pumpAndSettle();
-      expect(cardTopLeft(tester, '1'), const Offset(400, 160));
+      expect(cardTopLeft(tester, '1'), const Offset(400, 180));
     });
   }
 
@@ -539,8 +539,8 @@ void main() {
       await dragTo(tester, gesture, const Offset(400, 400));
       await gesture.up();
       await tester.pumpAndSettle();
-      // Above (y 280) and below (y 520) are both 120 px away.
-      expect(stored('1'), const Offset(400, 280));
+      // Above (y 260) and below (y 540) are both 140 px away.
+      expect(stored('1'), const Offset(400, 260));
     });
 
     testWidgets('a card held near its left edge and dropped onto another '
@@ -550,8 +550,8 @@ void main() {
         nodes: [
           node('1', x: 40, y: 400),
           node('2', x: 400, y: 400),
-          node('3', x: 400, y: 280),
-          node('4', x: 400, y: 520),
+          node('3', x: 400, y: 260),
+          node('4', x: 400, y: 540),
         ],
       );
       final gesture = await startDrag(tester, grab: const Offset(10, 50));

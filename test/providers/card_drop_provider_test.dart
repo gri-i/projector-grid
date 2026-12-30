@@ -36,7 +36,7 @@ void main() {
     drag(c, '1', const Offset(360, 0)); // lands exactly on card 2
 
     // Up does not exist at the top edge: 20 px below card 2 is the nearest.
-    expect(at(c, '1'), const Offset(400, 160));
+    expect(at(c, '1'), const Offset(400, 180));
     expect(at(c, '2'), const Offset(400, 40), reason: 'others never move');
     expect(ws.canUndo, isTrue);
 
@@ -45,7 +45,7 @@ void main() {
     expect(ws.canUndo, isFalse, reason: 'one step only');
 
     ws.redo();
-    expect(at(c, '1'), const Offset(400, 160));
+    expect(at(c, '1'), const Offset(400, 180));
   });
 
   test('a drop back on its start leaves no undo step', () {
@@ -86,8 +86,8 @@ void main() {
     drag(c, '1', const Offset(360, 0)); // card 1 onto card 4, card 2 beside it
 
     // The block keeps its layout and sits 20 px below card 4.
-    expect(at(c, '1'), const Offset(400, 160));
-    expect(at(c, '2'), const Offset(560, 160));
+    expect(at(c, '1'), const Offset(400, 180));
+    expect(at(c, '2'), const Offset(560, 180));
     expect(at(c, '3'), const Offset(40, 300));
     expect(at(c, '4'), const Offset(400, 40));
     expect(ws.canUndo, isTrue);
@@ -189,7 +189,7 @@ void main() {
 
     ws.redo();
     final r = c.read(workspaceProvider).first;
-    expect(Offset(r.x, r.y), const Offset(400, 160));
+    expect(Offset(r.x, r.y), const Offset(400, 180));
     expect(r.intakeTemp, '45$_degreeC');
   });
 }

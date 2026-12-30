@@ -144,10 +144,10 @@ void main() {
         for (var i = 0; i < 5; i++) _n('$i', 100.0 + i * 200, 2800),
       ]);
       expect({for (final p in result.values) p.dx}, {100.0});
-      // 40 px apart one under another, moved up so the column fits.
+      // 20 px apart one under another, moved up so the column fits.
       expect(
         [for (var i = 0; i < 5; i++) result['$i']!.dy],
-        [2340, 2480, 2620, 2760, 2900],
+        [2320, 2460, 2600, 2740, 2880],
       );
     });
 
@@ -206,9 +206,9 @@ void main() {
       },
     );
 
-    test('align left pushes a card 0 to 39 px below another to the 40 px '
-        'gap', () {
-      for (final gap in [0.0, 1.0, 20.0, 39.0]) {
+    test('align left pushes a card closer than 20 px below another to the '
+        '20 px gap', () {
+      for (final gap in [0.0, 1.0, 10.0, 19.0]) {
         final result = _run(ArrangeCommand.alignLeft, [
           _n('1', 360, 40),
           _n('2', 780, 40 + kCardHeight + gap),
@@ -218,8 +218,8 @@ void main() {
       }
     });
 
-    test('align left keeps a card 40 px or more away where it is', () {
-      for (final gap in [40.0, 41.0, 100.0]) {
+    test('align left keeps a card 20 px or more away where it is', () {
+      for (final gap in [20.0, 40.0, 100.0]) {
         final y = 40 + kCardHeight + gap;
         final result = _run(ArrangeCommand.alignLeft, [
           _n('1', 360, 40),
@@ -397,8 +397,8 @@ void main() {
   group('arrange in grid', () {
     ArrangeGridOptions options(
       int columns, {
-      double h = 20,
-      double v = 40,
+      double h = kGridHGap,
+      double v = kGridVGap,
       GridOrder order = GridOrder.onScreen,
     }) => ArrangeGridOptions(
       columns: columns,
@@ -433,7 +433,7 @@ void main() {
         _n('3', 600, 40),
       ], grid: options(2, h: 0, v: 10));
       expect(result['2'], const Offset(180, 40));
-      expect(result['3'], const Offset(40, 150));
+      expect(result['3'], Offset(40, 40 + kCardHeight + 10));
     });
 
     test('arrange in grid orders by name and by ip address', () {
@@ -543,8 +543,8 @@ void main() {
           count: count,
           rows: defaultGridRows(count, columns),
           columns: columns,
-          horizontalGap: 20,
-          verticalGap: 40,
+          horizontalGap: kGridHGap.toInt(),
+          verticalGap: kGridVGap.toInt(),
         );
         expect(columns, 18, reason: '$count');
         expect(p.error, isNull, reason: '$count');
@@ -564,14 +564,14 @@ void main() {
         count: 400,
         rows: defaultGridRows(400, columns),
         columns: columns,
-        horizontalGap: 20,
-        verticalGap: 40,
+        horizontalGap: kGridHGap.toInt(),
+        verticalGap: kGridVGap.toInt(),
       );
       expect(p.problem, ArrangeGridProblem.tooTall);
     });
 
     test('the problem names what stops the grid', () {
-      ArrangeGridPlan plan(int rows, int columns, {int h = 20, int v = 40}) =>
+      ArrangeGridPlan plan(int rows, int columns, {int h = 20, int v = 20}) =>
           ArrangeGridPlan(
             count: 99,
             rows: rows,
@@ -590,7 +590,7 @@ void main() {
       int rows,
       int columns, {
       int h = 20,
-      int v = 40,
+      int v = 20,
     }) => ArrangeGridPlan(
       count: count,
       rows: rows,
@@ -624,9 +624,12 @@ void main() {
 
     test('grid preview scale and label mode follow the drawn card size', () {
       ArrangeGridPlan square(int n) => plan(n * n, n, n);
-      // 4 x 4 at the default gaps: number and the last address part.
-      expect(square(4).previewScale, closeTo(0.373, 0.001));
-      expect(square(4).previewLabels, PreviewLabels.numberAndIp);
+      // 3 x 3 at the default gaps: number and the last address part.
+      expect(square(3).previewScale, closeTo(0.485, 0.001));
+      expect(square(3).previewLabels, PreviewLabels.numberAndIp);
+      // 4 x 4 at 140 x 120: height 540 -> scale 0.359, number only.
+      expect(square(4).previewScale, closeTo(0.359, 0.001));
+      expect(square(4).previewLabels, PreviewLabels.numberOnly);
       // 6 x 7 (42 projectors): number only.
       expect(plan(42, 6, 7).previewLabels, PreviewLabels.numberOnly);
       expect(plan(42, 6, 7).previewScale, closeTo(0.2127, 0.001));
@@ -650,8 +653,8 @@ void main() {
     test(
       'the label mode follows the card, so a wider gap steps down sooner',
       () {
-        expect(plan(16, 4, 4).previewLabels, PreviewLabels.numberAndIp);
-        expect(plan(16, 4, 4, h: 60).previewLabels, PreviewLabels.numberOnly);
+        expect(plan(9, 3, 3).previewLabels, PreviewLabels.numberAndIp);
+        expect(plan(9, 3, 3, h: 120).previewLabels, PreviewLabels.numberOnly);
       },
     );
 
@@ -661,9 +664,9 @@ void main() {
       expect(wide.error, 'Too wide for the canvas: 7280 of 3000 px');
       expect(wide.canArrange, isFalse);
       expect(wide.caption, '1 x 22');
-      // 99 rows of one card: 99 * 100 + 98 * 40 = 13820.
+      // 99 rows of one card: 99 * 120 + 98 * 20 = 13840.
       final tall = plan(99, 99, 1);
-      expect(tall.error, 'Too tall for the canvas: 13820 of 3000 px');
+      expect(tall.error, 'Too tall for the canvas: 13840 of 3000 px');
       expect(tall.canArrange, isFalse);
       expect(plan(6, 2, 3).error, isNull);
       // A grid that only fills 2 of 99 columns is as wide as 2 columns.

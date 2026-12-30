@@ -74,4 +74,4 @@ final class StatusSummaryProvider
   }
 }
 
-String _$statusSummaryHash() => r'd09d84b1c53aa5632fc3dee0f45bcb0a5f968f98';
+String _$statusSummaryHash() => r'3274374d2879368ce09c9349c8d598d5bd4c99f0';

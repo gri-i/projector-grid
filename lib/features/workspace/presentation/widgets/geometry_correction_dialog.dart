@@ -6,6 +6,7 @@ import '../../domain/geometry_modes.dart';
 import '../../domain/geometry_preview.dart';
 import '../../domain/geometry_values.dart';
 import '../../domain/projector_node.dart';
+import '../../domain/warp_codec.dart';
 import '../../domain/warp_model_caps.dart';
 import '../../domain/warp_session_state.dart';
 import '../providers/free_grid_edit_provider.dart';
@@ -177,7 +178,34 @@ class _GeometryCorrectionDialogState
 
     _tier = quadPixelTierFor(model ?? '');
     _corners.extended = _tier == QuadPixelTier.a;
-    final caps = warpModelCapsFor(mids: mids, qid: model);
+    final midsId = mids == null ? null : warpModelIdFromMids(mids);
+    var caps = warpModelCapsFor(mids: mids, qid: model);
+    // Some models (e.g. PT-RZ31K) answer QVX:MIDS1 with a legacy id like
+    // 0001:00:26 while their binary model info (02 00 85 03) returns the
+    // exact table row (5b_00_26).
+    if (caps == null && midsId != null && isLegacyMidsId(midsId)) {
+      String? binaryModelInfo;
+      try {
+        final reply = await ref
+            .read(protocolServiceProvider)
+            .sendBinaryCommand(
+              widget.node.ipAddress,
+              widget.node.port,
+              widget.node.login,
+              widget.node.password,
+              buildModelInfoFrame(),
+            );
+        binaryModelInfo = warpBytesToHex(reply);
+      } catch (_) {
+        // Older or unsupported models may refuse the binary model query.
+      }
+      if (!mounted) return;
+      caps = warpModelCapsFor(
+        mids: mids,
+        qid: model,
+        binaryModelInfo: binaryModelInfo,
+      );
+    }
     _freeGridAvailable = caps != null && warpModelSupported(caps);
     // Set in the same setState as `_loading = false`: the strip and the tiles
     // appear in one frame.

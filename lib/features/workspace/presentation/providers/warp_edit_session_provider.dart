@@ -331,8 +331,9 @@ class WarpEditSession extends _$WarpEditSession
           node.password,
           'QVX:MIDS1',
         );
+        final midsId = mids == null ? null : warpModelIdFromMids(mids);
         // Older models do not answer it: their name tells the row then.
-        final qid = mids == null || warpModelIdFromMids(mids) == null
+        final qid = midsId == null
             ? await _service.sendRawCommand(
                 node.ipAddress,
                 node.port,
@@ -342,6 +343,31 @@ class WarpEditSession extends _$WarpEditSession
               )
             : null;
         caps = warpModelCapsFor(mids: mids, qid: qid);
+        // Some models (e.g. PT-RZ31K) return a legacy MIDS1 like
+        // 0001:00:26 while their binary model info frame (02 00 85 03)
+        // identifies the exact table row (5b_00_26).
+        if (caps == null && midsId != null && isLegacyMidsId(midsId)) {
+          String? binaryModelInfo;
+          try {
+            final reply = await _service.sendBinaryCommand(
+              node.ipAddress,
+              node.port,
+              node.login,
+              node.password,
+              buildModelInfoFrame(),
+            );
+            binaryModelInfo = warpBytesToHex(reply);
+          } on WarpProtocolException {
+            // Unsupported by this projector.
+          } on WarpTransportException {
+            // No reply to the binary model query.
+          }
+          caps = warpModelCapsFor(
+            mids: mids,
+            qid: qid,
+            binaryModelInfo: binaryModelInfo,
+          );
+        }
         if (caps != null && warpModelSupported(caps) && switchTo == null) {
           modeReply = await _service.sendRawCommand(
             node.ipAddress,

@@ -26,6 +26,7 @@ typedef _Stop = ({String name, String card, Rect rect});
 const _power = [
   'Power: Power On',
   'Power: Power Standby',
+  'Power: Start 4 lamps / finish reset',
   'Power: Shutter Open',
   'Power: Shutter Close',
   'Power: OSD On',

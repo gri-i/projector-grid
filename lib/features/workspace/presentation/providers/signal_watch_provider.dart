@@ -295,13 +295,22 @@ class SignalWatchNotifier extends _$SignalWatchNotifier {
             .read(workspaceProvider.notifier)
             .confirmChristiePowerStatus(node);
       } else {
-        final raw = await _protocol.sendQuickQuery(
+        var raw = await _protocol.sendQuickQuery(
           node.ipAddress,
           node.port,
           node.login,
           node.password,
           'QVX:POWI1',
         );
+        if (raw != null && PanasonicProtocolService.isErrorCode(raw)) {
+          raw = await _protocol.sendQuickQuery(
+            node.ipAddress,
+            node.port,
+            node.login,
+            node.password,
+            'QPW',
+          );
+        }
         power = parsePowerStatus(raw);
       }
     } finally {

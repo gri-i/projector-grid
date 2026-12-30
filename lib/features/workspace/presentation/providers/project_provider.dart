@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../../core/services/app_config_dir.dart';
@@ -9,6 +10,7 @@ import '../../../../core/services/app_log_file.dart';
 import '../../../../core/services/atomic_file.dart';
 import '../../../../core/services/lenient_json.dart';
 import '../../../../core/services/native_file_dialog.dart';
+import '../../domain/christie_twist_document.dart';
 import '../../domain/free_grid_curves.dart';
 import '../../domain/log_event.dart';
 import '../../domain/project_file_key.dart';
@@ -164,7 +166,9 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
           p.y != node.y ||
           p.groupId != node.groupId ||
           p.lensLocked != node.lensLocked ||
-          p.freeGridCurves != node.freeGridCurves) {
+          p.freeGridCurves != node.freeGridCurves ||
+          p.christieWarp != node.christieWarp ||
+          !mapEquals(p.christieInputLabels, node.christieInputLabels)) {
         return true;
       }
     }
@@ -580,7 +584,38 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
     if (node.lensLocked) 'lensLocked': true,
     if (node.freeGridCurves != null)
       'freeGridCurves': node.freeGridCurves!.toJson(),
+    if (node.christieWarp != null)
+      'christieWarp': node.christieWarp!.toJson(),
+    if (node.christieInputLabels.isNotEmpty)
+      'christieInputLabels': {
+        for (final e in node.christieInputLabels.entries) '${e.key}': e.value,
+      },
   };
+
+  static Map<int, String> _deserializeChristieInputLabels(
+    Map<dynamic, dynamic> n,
+  ) {
+    final raw = n['christieInputLabels'];
+    if (raw is! Map) return const {};
+    final out = <int, String>{};
+    for (final e in raw.entries) {
+      final idx = int.tryParse('${e.key}');
+      final label = e.value?.toString().trim() ?? '';
+      if (idx != null && label.isNotEmpty) out[idx] = label;
+    }
+    return Map.unmodifiable(out);
+  }
+
+  static ChristieTwistGrid? _deserializeChristieWarp(Map<dynamic, dynamic> n) {
+    final raw = n['christieWarp'];
+    if (raw == null) return null;
+    try {
+      return ChristieTwistGrid.fromJson(raw);
+    } catch (e, stack) {
+      AppLog.error('Reading the Christie warp grid of ${n['id']}', e, stack);
+      return null;
+    }
+  }
 
   /// The Free Grid handles of a saved node. A field that does not read is
   /// dropped with one log line; the rest of the node, and the project, load.
@@ -627,6 +662,8 @@ class ProjectStateNotifier extends _$ProjectStateNotifier {
             groupId: n['groupId'] as String?,
             lensLocked: n['lensLocked'] as bool? ?? false,
             freeGridCurves: _deserializeFreeGridCurves(n as Map),
+            christieWarp: _deserializeChristieWarp(n),
+            christieInputLabels: _deserializeChristieInputLabels(n),
           ),
         )
         .toList();

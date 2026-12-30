@@ -63,10 +63,10 @@ void main() {
 
     test('staggered row: half a row lower still counts, a full row not', () {
       final a = _n('a', 0, 0);
-      final half = _n('half', 160, 50); // 50 px vertical overlap, 50 %
-      final far = _n('far', 0, 250); // below, gap 150
+      final half = _n('half', 160, 60); // 60 px vertical overlap, 50 %
+      final far = _n('far', 0, 250); // below, gap 130
       expect(neighbours(a, [a, half, far]), {'half'});
-      final less = _n('less', 160, 60); // 40 px overlap < 50 %
+      final less = _n('less', 160, 70); // 50 px overlap < 50 %
       expect(neighbours(a, [a, less]), isEmpty);
     });
 
@@ -124,7 +124,7 @@ void main() {
 
     test('edge-touching rects do not take a slot', () {
       // Left edge touches slot 0's right edge; bottom edge touches its top.
-      final existing = [_n('a', 180, 40), _n('b', 40, -60)];
+      final existing = [_n('a', 180, 40), _n('b', 40, 40 - kCardHeight)];
       expect(freeGridSlots(existing, 1), [(40, 40)]);
     });
 

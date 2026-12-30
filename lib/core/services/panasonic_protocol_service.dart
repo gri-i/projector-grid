@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../../features/workspace/domain/lens_throw_ratio.dart';
 import '../../features/workspace/domain/warp_codec.dart';
 import 'panasonic_inputs.dart';
 import 'panasonic_model.dart';
@@ -46,6 +47,7 @@ class PanasonicProtocolService {
     _sockets.add(socket);
     return socket;
   }
+
   /// Runs [tasks] with at most [concurrency] of them in flight at once,
   /// returning results in the same order as [tasks]. A fixed-size pool of
   /// workers each pull the next unstarted task off the shared queue as soon
@@ -305,7 +307,8 @@ class PanasonicProtocolService {
   /// handshake/auth sentinel, or a projector `ERxxx` code. The `'Error:'`
   /// sentinels start with a lowercase `r`, so the `ER` code pattern never
   /// catches them — both must be checked.
-  static bool isFailureResponse(String response) => _isFailureResponse(response);
+  static bool isFailureResponse(String response) =>
+      _isFailureResponse(response);
 
   static bool _isFailureResponse(String response) =>
       response.isEmpty ||
@@ -503,6 +506,7 @@ class PanasonicProtocolService {
       ('acVoltage', 'QVX:VMOI2'),
       ('errors', 'QVX:ERRS2'),
       ('testPattern', 'QTS'),
+      ('_lens', 'QVX:LNES6'),
       if (!isPanasonicLaserModel(modelResponse)) ('_qls', 'QLS'),
     ];
     final results = await _runBounded<String>([
@@ -533,8 +537,38 @@ class PanasonicProtocolService {
     for (var i = 0; i < queries.length; i++) {
       telemetry[queries[i].$1] = valueOrNull(results[i]);
     }
+    // Older models (e.g. PT-RZ31K, PT-DS20K2) answer ER401 to QVX:POWI1 but
+    // report on/standby via the standard QPW command ('001'/'000').
+    if (telemetry['power'] case final String power when isErrorCode(power)) {
+      final qpw = await _sendSingleCommand(ip, port, login, password, 'QPW');
+      if (!_isFailureResponse(qpw)) {
+        telemetry['power'] = qpw;
+      }
+    }
     if (telemetry.remove('_qls') case final String qls) {
       telemetry['activeLamps'] = activeLampCount(qls);
+    }
+    var lensName = parsePanasonicDetectedLens(
+      telemetry.remove('_lens') as String?,
+    );
+    if (lensName == null && supportsPanasonicLensTypeQuery(modelResponse)) {
+      final lnei1 = await _sendSingleCommand(
+        ip,
+        port,
+        login,
+        password,
+        'QVX:LNEI1',
+      );
+      if (!_isFailureResponse(lnei1)) {
+        lensName = panasonicLensCodeName(lnei1);
+      }
+    }
+    final throwRatio = panasonicLensThrowRatio(
+      lensName,
+      projectorModel: modelResponse,
+    );
+    if (throwRatio != null) {
+      telemetry['lensThrowRatio'] = throwRatio;
     }
 
     final status = isProtected ? ProbeResult.online : ProbeResult.unprotected;

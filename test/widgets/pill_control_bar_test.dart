@@ -38,33 +38,34 @@ const double _ringGap = 2;
 const _generalRects = <String, Rect>{
   'power button 0': Rect.fromLTWH(1026.0, 70.0, 110.5, 36.0),
   'power button 1': Rect.fromLTWH(1144.5, 70.0, 110.5, 36.0),
-  'power button 2': Rect.fromLTWH(1026.0, 121.0, 110.5, 36.0),
-  'power button 3': Rect.fromLTWH(1144.5, 121.0, 110.5, 36.0),
-  'power button 4': Rect.fromLTWH(1026.0, 172.0, 110.5, 36.0),
-  'power button 5': Rect.fromLTWH(1144.5, 172.0, 110.5, 36.0),
-  'input dropdown': Rect.fromLTWH(962.0, 281.0, 222.69878768920898, 36.0),
+  'power button 2': Rect.fromLTWH(962.0, 113.0, 293.0, 36.0),
+  'power button 3': Rect.fromLTWH(1026.0, 167.0, 110.5, 36.0),
+  'power button 4': Rect.fromLTWH(1144.5, 167.0, 110.5, 36.0),
+  'power button 5': Rect.fromLTWH(1026.0, 218.0, 110.5, 36.0),
+  'power button 6': Rect.fromLTWH(1144.5, 218.0, 110.5, 36.0),
+  'input dropdown': Rect.fromLTWH(962.0, 327.0, 222.69878768920898, 36.0),
   'input Set': Rect.fromLTWH(
     1192.698787689209,
-    281.0,
+    327.0,
     62.301212310791016,
     36.0,
   ),
-  'test pattern Off': Rect.fromLTWH(962.0, 934.0, 93.0, 36.0),
-  'slot 0': Rect.fromLTWH(1061.0, 934.0, 44.0, 36.0),
-  'slot 1': Rect.fromLTWH(1111.0, 934.0, 44.0, 36.0),
-  'slot 2': Rect.fromLTWH(1161.0, 934.0, 44.0, 36.0),
-  'slot 3': Rect.fromLTWH(1211.0, 934.0, 44.0, 36.0),
-  'pattern dropdown': Rect.fromLTWH(962.0, 980.0, 222.69878768920898, 36.0),
+  'test pattern Off': Rect.fromLTWH(962.0, 980.0, 93.0, 36.0),
+  'slot 0': Rect.fromLTWH(1061.0, 980.0, 44.0, 36.0),
+  'slot 1': Rect.fromLTWH(1111.0, 980.0, 44.0, 36.0),
+  'slot 2': Rect.fromLTWH(1161.0, 980.0, 44.0, 36.0),
+  'slot 3': Rect.fromLTWH(1211.0, 980.0, 44.0, 36.0),
+  'pattern dropdown': Rect.fromLTWH(962.0, 1026.0, 222.69878768920898, 36.0),
   'pattern Show': Rect.fromLTWH(
     1192.698787689209,
-    980.0,
+    1026.0,
     62.301212310791016,
     36.0,
   ),
 };
 
 /// The Input dropdown's first list row, open (the list is the theme's menu).
-const _menuFirstRow = Rect.fromLTWH(968.0, 323.0, 202.69878768920898, 36.0);
+const _menuFirstRow = Rect.fromLTWH(968.0, 369.0, 202.69878768920898, 36.0);
 
 /// The Arrange in grid dialog's order dropdown (a field-shaped one) in a
 /// 1200 x 900 window.
@@ -196,7 +197,7 @@ void main() {
   );
 
   Map<String, Rect> generalBoxes(WidgetTester tester) => {
-    for (var i = 0; i < 6; i++)
+    for (var i = 0; i < 7; i++)
       'power button $i': tester.getRect(powerButton(i)),
     'input dropdown': tester.getRect(inputDropdown()),
     'input Set': tester.getRect(_buttonOf(_command('Set', tonal: true).first)),
@@ -252,7 +253,7 @@ void main() {
     testWidgets('command buttons, Set, Show and Off are pills', (tester) async {
       await pumpBar(tester);
       final buttons = [
-        for (var i = 0; i < 6; i++) powerButton(i),
+        for (var i = 0; i < 7; i++) powerButton(i),
         _buttonOf(_command('Set', tonal: true).first),
         _buttonOf(_command('Show', tonal: true).first),
         _buttonOf(find.byKey(const ValueKey('test-pattern-off'))),
@@ -386,6 +387,34 @@ void main() {
       expect(tester.getRect(order), _dialogDropdownRect);
       expect(_borderRadius(tester, order), 10);
       expect(_valueX(tester, order) - tester.getTopLeft(order).dx, 16);
+    }, variant: windows);
+  });
+
+  group('Panasonic four-lamp button', () {
+    testWidgets('shows for lamp Panasonic and hides for laser Panasonic', (
+      tester,
+    ) async {
+      await pumpBar(tester);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(ControlBar)),
+      );
+      final igniteFinder = find.byKey(const ValueKey('power-ignite-four-lamps'));
+
+      // Lamp model (PT-DZ21K2) shows the button
+      container.read(workspaceProvider.notifier).setNodes([
+        node('1').copyWith(name: 'PT-DZ21K2', modelName: 'PT-DZ21K2'),
+      ]);
+      container.read(selectionProvider.notifier).set({'1'});
+      await tester.pumpAndSettle();
+      expect(igniteFinder, findsOneWidget);
+
+      // Laser model (PT-RZ21K) hides the button
+      container.read(workspaceProvider.notifier).setNodes([
+        node('1').copyWith(name: 'PT-RZ21K', modelName: 'PT-RZ21K'),
+      ]);
+      container.read(selectionProvider.notifier).set({'1'});
+      await tester.pumpAndSettle();
+      expect(igniteFinder, findsNothing);
     }, variant: windows);
   });
 }

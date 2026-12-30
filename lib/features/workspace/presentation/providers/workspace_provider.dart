@@ -9,6 +9,8 @@ import '../../domain/arrange_rules.dart';
 import '../../domain/card_arrange.dart';
 import '../../domain/card_layout.dart';
 import '../../domain/christie_network.dart';
+import '../../domain/christie_input_info.dart';
+import '../../domain/christie_twist_document.dart';
 import '../../domain/christie_warp_map.dart';
 import '../../domain/command_log.dart';
 import '../../domain/dispatch_result.dart';
@@ -27,6 +29,7 @@ import '../../domain/telemetry_parsing.dart';
 import '../../domain/test_patterns.dart';
 import '../../domain/warp_codec.dart';
 import '../../infrastructure/drivers/christie_driver.dart';
+import '../../infrastructure/drivers/christie_warp_transport.dart';
 import '../../infrastructure/drivers/panasonic_driver.dart';
 import '../../infrastructure/drivers/projector_driver.dart';
 import '../../infrastructure/drivers/projector_driver_registry.dart';
@@ -180,6 +183,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           // What the projector holds: an undo of a layout edit must not
           // bring back handles an older Store wrote.
           freeGridCurves: live.freeGridCurves,
+          christieWarp: live.christieWarp,
         );
       }
       return saved;
@@ -893,6 +897,8 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
           exhaustTemp: exhaust,
           acVoltage: voltage,
           errors: errors,
+          lensThrowRatio:
+              (telemetry['lensThrowRatio'] as String?) ?? n.lensThrowRatio,
           activeLamps: (telemetry['activeLamps'] as int?) ?? n.activeLamps,
           testPattern:
               parseTestPattern(telemetry['testPattern'] as String?) ??
@@ -1605,7 +1611,7 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     // NSGS1 ("no signal") is real data we want to show immediately, not a
     // failure to swallow — see sendRawCommandPreservingErrorCodes.
     final preserveErrorCodes = command == 'QVX:POWI1' || command == 'QVX:NSGS1';
-    final response = preserveErrorCodes
+    var rawResponse = preserveErrorCodes
         ? await _protocolService.sendRawCommandPreservingErrorCodes(
             node.ipAddress,
             node.port,
@@ -1620,7 +1626,20 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
             node.password,
             command,
           );
-    if (response == null || _isOver(project)) return null;
+    if (rawResponse == null || _isOver(project)) return null;
+    if (command == 'QVX:POWI1' &&
+        PanasonicProtocolService.isErrorCode(rawResponse)) {
+      final fallback = await _protocolService.sendRawCommand(
+        node.ipAddress,
+        node.port,
+        node.login,
+        node.password,
+        'QPW',
+      );
+      if (_isOver(project)) return null;
+      if (fallback != null) rawResponse = fallback;
+    }
+    final response = rawResponse;
     final shutterOpen = command == 'QSH'
         ? _takeShutterAnswer(node.id, response, askedAt: shutterChanges)
         : null;
@@ -1735,6 +1754,57 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
     ];
     _notifyStateChanged();
   }
+
+  /// Saves (or clears) a Christie projector's RBF Twist control grid in the
+  /// `.pgrid` project. Kept out of layout undo, matching [setFreeGridCurves].
+  void setChristieWarp(String id, ChristieTwistGrid? grid) {
+    final index = state.indexWhere((n) => n.id == id);
+    if (index == -1) return;
+    final node = state[index];
+    if (node.christieWarp == grid) return;
+    state = [
+      for (final n in state) n.id == id ? n.copyWith(christieWarp: grid) : n,
+    ];
+    _notifyStateChanged();
+  }
+
+  /// Saves or clears a custom user alias for one Christie input index in `.pgrid`.
+  void setChristieInputLabel(String id, int inputIdx, String? label) {
+    final index = state.indexWhere((n) => n.id == id);
+    if (index == -1) return;
+    final node = state[index];
+    final trimmed = label?.trim() ?? '';
+    final next = Map<int, String>.of(node.christieInputLabels);
+    if (trimmed.isEmpty) {
+      if (!next.containsKey(inputIdx)) return;
+      next.remove(inputIdx);
+    } else {
+      if (next[inputIdx] == trimmed) return;
+      next[inputIdx] = trimmed;
+    }
+    state = [
+      for (final n in state)
+        n.id == id
+            ? n.copyWith(christieInputLabels: Map.unmodifiable(next))
+            : n,
+    ];
+    _notifyStateChanged();
+  }
+
+  /// Reads live signal presence for all installed Christie inputs over TCP 3003.
+  Future<List<ChristieInputInfo>> readChristieInputSignals(ProjectorNode node) {
+    final driver = _driverRegistry.forNode(node);
+    if (driver is ChristieDriver) {
+      return driver.readAllInputSignals(node);
+    }
+    return Future<List<ChristieInputInfo>>.value(const []);
+  }
+
+  /// Returns the active [ChristieWarpTransport] for a Christie projector node.
+  ChristieWarpTransport christieWarpTransportFor(ProjectorNode node) =>
+      ChristieTwist3003Transport(
+        _driverRegistry.forNode(node) as ChristieDriver,
+      );
 
   // How long a power-transition tracking loop (below) may keep polling
   // before giving up and leaving the node on the regular poll cycle — well
@@ -2403,8 +2473,10 @@ class WorkspaceNotifier extends _$WorkspaceNotifier {
   Future<Map<String, dynamic>> readChristieKeystone(
     ProjectorNode node,
     String code,
-  ) =>
-      (_driverRegistry.forNode(node) as ChristieDriver).readKeystone(node, code);
+  ) => (_driverRegistry.forNode(node) as ChristieDriver).readKeystone(
+    node,
+    code,
+  );
 
   Future<bool> setChristieKeystone(
     ProjectorNode node,

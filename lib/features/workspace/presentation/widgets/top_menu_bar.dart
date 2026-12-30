@@ -291,21 +291,29 @@ class TopMenuBar extends ConsumerWidget {
     WidgetRef ref,
   ) async {
     final selected = ref.read(selectionProvider);
-    final node = ref
-        .read(workspaceProvider)
+    final allNodes = ref.read(workspaceProvider);
+    var christies = allNodes
         .where(
           (n) => selected.contains(n.id) && n.brand == ProjectorBrand.christie,
         )
-        .firstOrNull;
-    if (node == null) {
+        .toList();
+    if (christies.isEmpty) {
+      christies = allNodes
+          .where((n) => n.brand == ProjectorBrand.christie)
+          .toList();
+    }
+    if (christies.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Select a Christie projector first.')),
+        const SnackBar(content: Text('Add or select a Christie projector first.')),
       );
       return;
     }
     await showDialog<void>(
       context: context,
-      builder: (_) => TwistEditorDialog(node: node),
+      builder: (_) => TwistEditorDialog(
+        node: christies.first,
+        nodes: christies.length > 1 ? christies : null,
+      ),
     );
   }
 

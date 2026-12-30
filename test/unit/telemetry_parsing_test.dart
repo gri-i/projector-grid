@@ -128,11 +128,13 @@ void main() {
   });
 
   group('parsePowerStatus', () {
-    test('maps the four POWI1 states', () {
+    test('maps the four POWI1 states and QPW fallback', () {
       expect(parsePowerStatus('POWI1=+00001'), PowerStatus.standby);
       expect(parsePowerStatus('POWI1=+00002'), PowerStatus.turningOn);
       expect(parsePowerStatus('POWI1=+00003'), PowerStatus.on);
       expect(parsePowerStatus('POWI1=+00004'), PowerStatus.cooling);
+      expect(parsePowerStatus('000'), PowerStatus.standby);
+      expect(parsePowerStatus('001'), PowerStatus.on);
     });
     test('unknown or missing is null so callers keep the last state', () {
       expect(parsePowerStatus(null), isNull);

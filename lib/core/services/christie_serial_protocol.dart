@@ -1,3 +1,5 @@
+import '../../features/workspace/domain/lens_throw_ratio.dart'
+    as domain_throw_ratio;
 import '../../features/workspace/domain/projector_node.dart';
 import '../../features/workspace/domain/projector_telemetry.dart';
 
@@ -39,8 +41,7 @@ class ChristieFrame {
   bool get isAsyncNotification => code == 'ERR00000' || code == 'FYI00000';
 
   /// Returned by `(SST+ALRM?)` on TruLife+ when there are zero active alarms.
-  bool get isNoStatusItems =>
-      isError && RegExp(r'^ERR0*9$').hasMatch(code);
+  bool get isNoStatusItems => isError && RegExp(r'^ERR0*9$').hasMatch(code);
 
   int? get firstInt => tokens.isEmpty ? null : int.tryParse(tokens.first);
   double? get firstDouble =>
@@ -351,17 +352,23 @@ abstract final class ChristieSerialProtocol {
 
   /// Parses a `?L` list reply frame into a [ChristieOption].
   ///
-  /// Handles both documented formats:
+  /// Handles documented Christie serial list formats:
   /// - TruLife+ 4-field format: `(SIN!L001 001 00001 "One-Port HDMI0")`
   ///   (list line marker, enabled `001`/`000`, option id, label) and skips
   ///   the terminator `(SIN!L111 "--END--")`.
+  /// - TruLife 3-field format: `(SIN!L001 001 "One-Port DVI0")` or
+  ///   `(SIN!L001 00600 "One-Port HDMI0")` (line marker, enabled/id, label).
   /// - Legacy 2-field format: `(SIN!L001 "One-Port HDMI0")` / `(ITP!001 "Grid")`.
   static ChristieOption? parseListOption(ChristieFrame frame) {
     if (frame.isError || frame.tokens.isEmpty || isListEnd(frame)) return null;
 
+    final isLineMarker = RegExp(
+      r'^L\d+$',
+      caseSensitive: false,
+    ).hasMatch(frame.tokens[0]);
+
     // TruLife+ 4-token format: L001 <enabled:001|000> <id:00001> "<label>"
-    if (frame.tokens.length >= 4 &&
-        RegExp(r'^L\d+$', caseSensitive: false).hasMatch(frame.tokens[0])) {
+    if (frame.tokens.length >= 4 && isLineMarker) {
       final enabledFlag = int.tryParse(frame.tokens[1]);
       final idx = int.tryParse(frame.tokens[2]);
       if (enabledFlag != null && idx != null) {
@@ -370,6 +377,21 @@ abstract final class ChristieSerialProtocol {
           index: idx,
           label: label.isEmpty ? '$idx' : label,
           enabled: enabledFlag != 0,
+        );
+      }
+    }
+
+    // TruLife 3-token format: L001 <enabled|id> "<label>"
+    if (frame.tokens.length == 3 && isLineMarker) {
+      final lineNum = int.tryParse(frame.tokens[0].substring(1));
+      final second = int.tryParse(frame.tokens[1]);
+      final label = frame.tokens[2].trim();
+      if (lineNum != null && second != null && label.isNotEmpty) {
+        final treatSecondAsFlag = second == 0 || second == 1;
+        return ChristieOption(
+          index: treatSecondAsFlag ? lineNum : second,
+          label: label,
+          enabled: treatSecondAsFlag ? second != 0 : true,
         );
       }
     }
@@ -462,27 +484,8 @@ abstract final class ChristieSerialProtocol {
     );
   }
 
-  static final _throwRatioPattern = RegExp(
-    r'^([0-9]+(?:[.,][0-9]+)?)(?:\s*:\s*1)?\s*[-–—]\s*([0-9]+(?:[.,][0-9]+)?)\s*:\s*1$',
-  );
-
-  static String? parseThrowRatio(String? raw) {
-    if (raw == null) return null;
-    final match = _throwRatioPattern.firstMatch(raw.trim());
-    if (match == null) return null;
-    final start = match[1]!.replaceAll(',', '.');
-    final end = match[2]!.replaceAll(',', '.');
-    final lower = double.tryParse(start);
-    final upper = double.tryParse(end);
-    if (lower == null ||
-        upper == null ||
-        !upper.isFinite ||
-        lower <= 0 ||
-        lower >= upper) {
-      return null;
-    }
-    return '$start–$end:1';
-  }
+  static String? parseThrowRatio(String? raw) =>
+      domain_throw_ratio.parseThrowRatio(raw);
 
   /// Parses an `(SST+SIGN?)` group of entries into a normalized signal string
   /// (`'1920x1080 60.0Hz'`, `'NO SIGNAL'`, or `'SIGNAL UNKNOWN'`).
@@ -498,7 +501,10 @@ abstract final class ChristieSerialProtocol {
     var sawNoSignal = false;
 
     final resPattern = RegExp(r'\b(\d{3,4}\s*[x×]\s*\d{3,4})\b');
-    final hzPattern = RegExp(r'\b(\d+(?:[.,]\d+)?\s*Hz)\b', caseSensitive: false);
+    final hzPattern = RegExp(
+      r'\b(\d+(?:[.,]\d+)?\s*Hz)\b',
+      caseSensitive: false,
+    );
     final zeroHzPattern = RegExp(r'^0+(?:[.,]0+)?\s*Hz$', caseSensitive: false);
 
     bool isNoSignalValue(String v) {
@@ -594,12 +600,35 @@ abstract final class ChristieSerialProtocol {
       return null;
     }
 
+    String? findThrowRatio() {
+      final direct = parseThrowRatio(byIdx(syst, const [29]));
+      if (direct != null) return direct;
+      final combined = [...syst, ...conf];
+      for (final entry in combined) {
+        final desc = entry.description.toLowerCase();
+        if (desc.contains('lens') ||
+            desc.contains('throw') ||
+            desc.contains('объектив') ||
+            desc.contains('проекц')) {
+          final parsed = parseThrowRatio(entry.value);
+          if (parsed != null) return parsed;
+        }
+      }
+      for (final entry in combined) {
+        final parsed = parseThrowRatio(entry.value);
+        if (parsed != null) return parsed;
+      }
+      return null;
+    }
+
     final model = byIdx(conf, const [0]);
     final serial = byIdx(conf, const [1]) ?? '-';
     final runtime = byIdx(syst, const [0]) ?? '-';
     final acVoltage = byIdx(syst, const [27]) ?? '-';
-    final throwRatio = connectionStatus == ConnectionStatus.connected
-        ? parseThrowRatio(byIdx(syst, const [29]))
+    final throwRatio =
+        (connectionStatus == ConnectionStatus.connected ||
+            connectionStatus == ConnectionStatus.unprotected)
+        ? findThrowRatio()
         : null;
     final intakeTemp = byIdx(temp, const [2, 1]) ?? '-';
     final exhaustTemp = byIdx(temp, const [3]) ?? '-';

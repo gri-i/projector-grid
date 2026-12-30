@@ -8,7 +8,8 @@ part of 'signal_watch_provider.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Queries `QVX:NSGS1` on every powered-on projector every [period] while
+/// Queries signal status (`QVX:NSGS1` for Panasonic, `(SST+SIGN?)` over TCP
+/// 3002 for Christie) on every powered-on projector every [period] while
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
 /// The regular poll (30 s at best) misses dropouts between polls; a cable
 /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
@@ -25,7 +26,8 @@ part of 'signal_watch_provider.dart';
 @ProviderFor(SignalWatchNotifier)
 final signalWatchProvider = SignalWatchNotifierProvider._();
 
-/// Queries `QVX:NSGS1` on every powered-on projector every [period] while
+/// Queries signal status (`QVX:NSGS1` for Panasonic, `(SST+SIGN?)` over TCP
+/// 3002 for Christie) on every powered-on projector every [period] while
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
 /// The regular poll (30 s at best) misses dropouts between polls; a cable
 /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
@@ -40,7 +42,8 @@ final signalWatchProvider = SignalWatchNotifierProvider._();
 /// queries up.
 final class SignalWatchNotifierProvider
     extends $NotifierProvider<SignalWatchNotifier, Map<String, SignalLoss>> {
-  /// Queries `QVX:NSGS1` on every powered-on projector every [period] while
+  /// Queries signal status (`QVX:NSGS1` for Panasonic, `(SST+SIGN?)` over TCP
+  /// 3002 for Christie) on every powered-on projector every [period] while
   /// the Signal lost rule is on, and keeps each projector's latest dropout.
   /// The regular poll (30 s at best) misses dropouts between polls; a cable
   /// pulled for ~1 s still leaves ~3.5 s without signal while the projector
@@ -81,9 +84,10 @@ final class SignalWatchNotifierProvider
 }
 
 String _$signalWatchNotifierHash() =>
-    r'14c09c995a289646eb6595512422253a02fca17b';
+    r'57d52dfe82eca2c7f07092cd291e870f1ca70ee9';
 
-/// Queries `QVX:NSGS1` on every powered-on projector every [period] while
+/// Queries signal status (`QVX:NSGS1` for Panasonic, `(SST+SIGN?)` over TCP
+/// 3002 for Christie) on every powered-on projector every [period] while
 /// the Signal lost rule is on, and keeps each projector's latest dropout.
 /// The regular poll (30 s at best) misses dropouts between polls; a cable
 /// pulled for ~1 s still leaves ~3.5 s without signal while the projector

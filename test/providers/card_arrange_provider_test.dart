@@ -186,7 +186,7 @@ void main() {
       grid: const ArrangeGridOptions(
         columns: 2,
         horizontalGap: 20,
-        verticalGap: 40,
+        verticalGap: 20,
         order: GridOrder.ipAddress,
       ),
     );

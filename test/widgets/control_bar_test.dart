@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:projector_grid/core/services/panasonic_protocol_service.dart';
 import 'package:projector_grid/core/theme/app_theme.dart';
 import 'package:projector_grid/features/workspace/domain/lens_commands.dart';
+import 'package:projector_grid/features/workspace/domain/projector_node.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/custom_commands_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/protocol_service_provider.dart';
 import 'package:projector_grid/features/workspace/presentation/providers/selection_provider.dart';
@@ -365,5 +366,38 @@ void main() {
     expect(tester.getBottomLeft(show).dy, lessThanOrEqualTo(470));
     await openTab(tester, 'Panel');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Lens card shows Throw ratio read from selected projectors', (
+    tester,
+  ) async {
+    await pumpBar(tester);
+    final row = find.byKey(const ValueKey('lens-throw-ratio'));
+    expect(row, findsOneWidget);
+    expect(find.descendant(of: row, matching: find.text('-')), findsOneWidget);
+
+    container.read(workspaceProvider.notifier).setNodes([
+      node('1').copyWith(
+        connectionStatus: ConnectionStatus.connected,
+        lensThrowRatio: '1.67–2.41:1',
+      ),
+      node('2').copyWith(
+        connectionStatus: ConnectionStatus.connected,
+        lensThrowRatio: '0.65–0.85:1',
+      ),
+    ]);
+    container.read(selectionProvider.notifier).set({'1'});
+    await tester.pump();
+    expect(
+      find.descendant(of: row, matching: find.text('1.67–2.41:1')),
+      findsOneWidget,
+    );
+
+    container.read(selectionProvider.notifier).set({'1', '2'});
+    await tester.pump();
+    expect(
+      find.descendant(of: row, matching: find.text('Mixed')),
+      findsOneWidget,
+    );
   });
 }

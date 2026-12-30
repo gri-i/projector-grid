@@ -15,6 +15,7 @@ import 'common/menu_check_gutter.dart';
 import 'common/ring_focus.dart';
 import 'edge_blending/edge_blending_dialog.dart';
 import 'geometry_correction_dialog.dart';
+import 'twist_editor_dialog.dart';
 
 /// Toolbar / menu / Ctrl+L entry point. Alignment works on the canvas, so
 /// entering from Monitoring switches to Controls first.
@@ -532,7 +533,11 @@ class _AdjustMenuState extends State<_AdjustMenu> {
         _item(
           Icons.crop_free,
           'Geometry',
-          () => _open((n) => GeometryCorrectionDialog(node: n)),
+          () => _open(
+            (n) => n.brand == ProjectorBrand.christie
+                ? ChristieWarpDialog(node: n)
+                : GeometryCorrectionDialog(node: n),
+          ),
         ),
         _item(
           Icons.gradient,

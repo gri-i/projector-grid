@@ -5,8 +5,10 @@ import '../../../../../core/theme/app_theme.dart';
 import '../../../domain/command_source.dart';
 import '../../../domain/control_options.dart';
 import '../../../domain/lens_commands.dart';
+import '../../../domain/lens_throw_ratio.dart';
 import '../../providers/panel_reader_provider.dart';
 import '../../providers/selected_lens_lock_provider.dart';
+import '../../providers/selection_provider.dart';
 import '../../providers/workspace_provider.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_hold.dart';
@@ -432,6 +434,8 @@ class _LensCardState extends ConsumerState<LensCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const _ThrowRatioRow(),
+          const SizedBox(height: 10),
           _cross(locked: locked),
           const SizedBox(height: 16),
           const CardRowDivider(),
@@ -452,6 +456,54 @@ class _LensCardState extends ConsumerState<LensCard> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Throw ratio read from the selected projector(s), `-` when unknown or
+/// offline; keeps a fixed height so the lens cross below never shifts.
+class _ThrowRatioRow extends ConsumerWidget {
+  const _ThrowRatioRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final detectedLens = ref.watch(panelReaderProvider.select((r) => r.lens));
+    final ids = ref.watch(selectionProvider);
+    final label = ids.isEmpty
+        ? '-'
+        : ref.watch(
+            workspaceProvider.select(
+              (nodes) => selectedThrowRatioLabel(
+                nodes.where((n) => ids.contains(n.id)),
+                fallbackDetectedLens: detectedLens,
+              ),
+            ),
+          );
+    final t = AppText.of(context);
+    return MergeSemantics(
+      child: SizedBox(
+        key: const ValueKey('lens-throw-ratio'),
+        height: 24,
+        child: Row(
+          children: [
+            Text('Throw ratio', style: t.label),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.monoSmall.copyWith(
+                    color: label == '-' ? t.tertiary : t.primary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -8,16 +8,17 @@ import 'dart:ui' show Offset, Rect, Size;
 
 import 'projector_node.dart';
 
-// 140 × 100 (owner, 2026-11-04): room for the Lens lock icon beside a model
-// like PT-RQ35K2 without cutting it; the height stays as it was.
+// 140 × 120: room for the temperature line, model + Lens lock, IP + test
+// pattern, signal line, and comfortable line spacing with the group band
+// inside; kGridVGap = 20 keeps the 140 px row stride of existing projects.
 const double kCardWidth = 140;
-const double kCardHeight = 100;
+const double kCardHeight = 120;
 
 // The auto-layout grid new cards are placed on.
 const double kGridOriginX = 40;
 const double kGridOriginY = 40;
 const double kGridHGap = 20;
-const double kGridVGap = 40;
+const double kGridVGap = 20;
 const int kGridColumns = 10;
 
 /// The Controls canvas, and the step cards snap to on a drop.

@@ -397,43 +397,114 @@ void main() {
       expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
     });
 
-    testWidgets('lamp dots light up for activeLamps and hide for laser/Christie', (
+    testWidgets(
+      'lamp dots light up for activeLamps and hide for laser/Christie',
+      (tester) async {
+        await pump(tester, _node().copyWith(name: 'PT-DZ21K', activeLamps: 3));
+        final dots = tester
+            .widget<Row>(find.byKey(const ValueKey('card-lamp-dots')))
+            .children
+            .cast<Container>()
+            .toList();
+        expect(dots, hasLength(4));
+        final context = cardContext(tester);
+        final warn = AppStatusColors.of(context).warning;
+        expect((dots[0].decoration! as BoxDecoration).color, warn);
+        expect((dots[1].decoration! as BoxDecoration).color, warn);
+        expect((dots[2].decoration! as BoxDecoration).color, warn);
+        expect((dots[3].decoration! as BoxDecoration).color, isNot(warn));
+
+        // Panasonic laser hides lamp dots even if activeLamps >= 0.
+        await pump(tester, _node().copyWith(name: 'PT-RZ21K', activeLamps: 4));
+        expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
+
+        // Christie hides Panasonic lamp dots.
+        await pump(
+          tester,
+          _node().copyWith(
+            name: 'Griffyn 4K35-RGB',
+            brand: ProjectorBrand.christie,
+            activeLamps: 4,
+          ),
+        );
+        expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
+      },
+    );
+  });
+
+  group('temperature line and card spacing', () {
+    testWidgets('shows intake and exhaust readings with breathing room', (
       tester,
     ) async {
       await pump(
         tester,
-        _node().copyWith(name: 'PT-DZ21K', activeLamps: 3),
-      );
-      final dots = tester
-          .widget<Row>(find.byKey(const ValueKey('card-lamp-dots')))
-          .children
-          .cast<Container>()
-          .toList();
-      expect(dots, hasLength(4));
-      final context = cardContext(tester);
-      final warn = AppStatusColors.of(context).warning;
-      expect((dots[0].decoration! as BoxDecoration).color, warn);
-      expect((dots[1].decoration! as BoxDecoration).color, warn);
-      expect((dots[2].decoration! as BoxDecoration).color, warn);
-      expect((dots[3].decoration! as BoxDecoration).color, isNot(warn));
-
-      // Panasonic laser hides lamp dots even if activeLamps >= 0.
-      await pump(
-        tester,
-        _node().copyWith(name: 'PT-RZ21K', activeLamps: 4),
-      );
-      expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
-
-      // Christie hides Panasonic lamp dots.
-      await pump(
-        tester,
         _node().copyWith(
-          name: 'Griffyn 4K35-RGB',
-          brand: ProjectorBrand.christie,
-          activeLamps: 4,
+          intakeTemp: '28°C',
+          exhaustTemp: '42°C',
+          signal: '1920x1080 60Hz',
         ),
+        group: _group,
       );
-      expect(find.byKey(const ValueKey('card-lamp-dots')), findsNothing);
+      expect(find.byKey(const ValueKey('card-temperature')), findsOneWidget);
+      expect(find.text('In 28°C'), findsOneWidget);
+      expect(find.text('Ex 42°C'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      final modelBottom = tester.getBottomLeft(find.text('PT-RZ120')).dy;
+      final ipTop = tester.getTopLeft(find.text('10.0.1.52')).dy;
+      final ipBottom = tester.getBottomLeft(find.text('10.0.1.52')).dy;
+      final signalTop = tester
+          .getTopLeft(find.byKey(const ValueKey('card-signal')))
+          .dy;
+      expect(ipTop - modelBottom, greaterThanOrEqualTo(3));
+      expect(signalTop - ipBottom, greaterThanOrEqualTo(3));
     });
+
+    testWidgets('hides temperature when offline and keeps body layout stable', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        _node().copyWith(intakeTemp: '28°C', exhaustTemp: '42°C'),
+        group: _group,
+      );
+      final modelWithTemp = tester.getTopLeft(find.text('PT-RZ120'));
+
+      await pump(
+        tester,
+        _node(connection: ConnectionStatus.offline)
+            .copyWith(intakeTemp: '28°C', exhaustTemp: '42°C'),
+        group: _group,
+      );
+      expect(find.byKey(const ValueKey('card-temperature')), findsNothing);
+      expect(tester.getTopLeft(find.text('PT-RZ120')), modelWithTemp);
+    });
+
+    testWidgets('colours hot temperature readings by severity', (tester) async {
+      await pump(
+        tester,
+        _node().copyWith(intakeTemp: '48°C', exhaustTemp: '58°C'),
+      );
+      final context = cardContext(tester);
+      final cs = Theme.of(context).colorScheme;
+      final sc = AppStatusColors.of(context);
+
+      final intakeRich = tester.widget<Text>(find.text('In 48°C'));
+      final intakeSpans = intakeRich.textSpan! as TextSpan;
+      expect(intakeSpans.children![1].style!.color, cs.error);
+
+      final exhaustRich = tester.widget<Text>(find.text('Ex 58°C'));
+      final exhaustSpans = exhaustRich.textSpan! as TextSpan;
+      expect(exhaustSpans.children![1].style!.color, sc.warning);
+    });
+
+    testWidgets(
+      'falls back to TEMP ERR on thermal fault without sensor value',
+      (tester) async {
+        await pump(tester, _node().copyWith(errors: 'Error: Temperature high'));
+        expect(find.byKey(const ValueKey('card-temperature')), findsOneWidget);
+        expect(find.text('TEMP ERR'), findsOneWidget);
+      },
+    );
   });
 }

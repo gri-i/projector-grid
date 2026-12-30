@@ -138,18 +138,28 @@ String? warpModelIdFromMids(String reply) {
 }
 
 final RegExp _binaryModelInfo = RegExp(
-  '020185([0-9A-F]{2})([0-9A-F]{2})',
+  '020[01]85([0-9A-F]{2})([0-9A-F]{2})',
   caseSensitive: false,
 );
 
 /// The model id for the reply of the binary model query that older
-/// models answer instead (`02 01 85 <id> <panel> 03`, hex). The 2-character
-/// ids are only lower-cased, never converted, and the variant is `00`. [hex]
-/// may carry the `01` reply prefix. Null when the marker is missing.
+/// models answer instead (`02 00 85 <id> <panel> 03` or `02 01 85 ...`, hex).
+/// The 2-character ids are only lower-cased, never converted, and the variant
+/// is `00`. [hex] may carry the `01` reply prefix. Null when the marker is
+/// missing.
 String? warpModelIdFromBinaryModelInfo(String hex) {
   final m = _binaryModelInfo.firstMatch(hex.replaceAll(RegExp(r'\s+'), ''));
   if (m == null) return null;
   return '${m.group(1)!.toLowerCase()}_00_${m.group(2)!.toLowerCase()}';
+}
+
+/// True when a parsed `QVX:MIDS1` id (`XXXX_YY_ZZ`) falls below the modern
+/// table range (`0005+`), as seen on early firmware like PT-RZ31K returning
+/// `MIDS1=0001:00:26` while its binary model query (`02 00 85 03`) answers
+/// `02 00 85 5B 26 03` (`5b_00_26`).
+bool isLegacyMidsId(String id) {
+  final head = int.tryParse(id.split('_').first, radix: 16);
+  return head != null && head < 0x0005;
 }
 
 /// The row for a model id, or null when the model is not in the
@@ -157,7 +167,7 @@ String? warpModelIdFromBinaryModelInfo(String hex) {
 WarpModelCaps? lookupWarpModelCaps(String id) => warpModelCapsTable[id];
 
 /// The model ids of the older models that have the memories PC-1 to PC-3 but
-/// do not answer `QVX:MIDS1`, by model name.
+/// do not answer `QVX:MIDS1` (or answer an unmapped legacy id), by model name.
 ///
 /// Not by series: RW930, RX110, RW730, RW620 and RW630 share a series with
 /// some of these and have no such memories, and RS11K and RS30K have another
@@ -173,6 +183,8 @@ const Map<String, String> _idsOfOlderModels = {
   'RS30K': '5b_00_22',
   'RQ13K': '5a_00_28',
   'RQ32K': '5c_00_28',
+  'DS20K2': '58_00_22',
+  'DZ21K2': '58_00_26',
 };
 
 /// A name of [_idsOfOlderModels] as `QID` gives it: with or without `PT-`, the
@@ -183,15 +195,33 @@ final RegExp _olderModelName = RegExp(
   caseSensitive: false,
 );
 
-/// The row of the projector that gave these replies to `QVX:MIDS1` and `QID`
-/// (as they came, null for no reply), or null when there is none. The one
-/// rule for the Geometry dialog, the edit session and the diagnostics.
+/// The row of the projector that gave these replies to `QVX:MIDS1`, `QID`
+/// and optionally the binary model info query `02 00 85 03` (as they came,
+/// null for no reply), or null when there is none. The one rule for the
+/// Geometry dialog, the edit session and the diagnostics.
 ///
-/// A usable [mids] decides alone, also when its id is not in the table. Only
-/// without one does the model name in [qid] count.
-WarpModelCaps? warpModelCapsFor({required String? mids, required String? qid}) {
+/// A mapped [mids] decides first; if [mids] is missing or unmapped, a
+/// hardware [binaryModelInfo] reply (e.g. PT-RZ31K answering `MIDS1=0001:00:26`
+/// and binary `02 00 85 5B 26 03`) resolves the row directly. Without a
+/// usable [mids], the model name in [qid] counts.
+WarpModelCaps? warpModelCapsFor({
+  required String? mids,
+  required String? qid,
+  String? binaryModelInfo,
+}) {
   final id = mids == null ? null : warpModelIdFromMids(mids);
-  if (id != null) return lookupWarpModelCaps(id);
+  if (id != null) {
+    final byMids = lookupWarpModelCaps(id);
+    if (byMids != null) return byMids;
+    if (binaryModelInfo != null) {
+      return warpModelCapsFromBinaryModelInfo(binaryModelInfo);
+    }
+    return null;
+  }
+  if (binaryModelInfo != null) {
+    final byBinary = warpModelCapsFromBinaryModelInfo(binaryModelInfo);
+    if (byBinary != null) return byBinary;
+  }
   final name = _olderModelName.firstMatch(qid?.trim() ?? '')?.group(1);
   return name == null
       ? null

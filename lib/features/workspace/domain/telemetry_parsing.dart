@@ -52,15 +52,17 @@ String mapWebInputLabel(String input) {
   return m != null ? '${m.group(1)} ${m.group(2)}' : input;
 }
 
-/// Parses `QVX:POWI1`'s `POWI1=+0000N` reply into a [PowerStatus]. Returns
-/// null for a transport failure or any unrecognized reply, so callers fall
-/// back to the last known status instead of guessing one.
+/// Parses `QVX:POWI1`'s `POWI1=+0000N` reply — or `QPW`'s `000`/`001` fallback
+/// on older models where `QVX:POWI1` returns `ER401` (e.g. PT-RZ31K, PT-DS20K2)
+/// — into a [PowerStatus]. Returns null for a transport failure or any
+/// unrecognized reply, so callers fall back to the last known status instead
+/// of guessing one.
 PowerStatus? parsePowerStatus(String? raw) {
   final suffix = raw?.split('=').last.trim();
   return switch (suffix) {
-    '+00001' => PowerStatus.standby,
+    '+00001' || '000' => PowerStatus.standby,
     '+00002' => PowerStatus.turningOn,
-    '+00003' => PowerStatus.on,
+    '+00003' || '001' => PowerStatus.on,
     '+00004' => PowerStatus.cooling,
     _ => null,
   };

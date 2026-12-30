@@ -4,6 +4,28 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [2.2.1] - 2026-12-30
+
+### Christie Live Twist Warping, Wall Canvas, Customizable Panel, Lens Throw Ratio & Panasonic Updates
+
+- **Live Christie Twist Warping (TCP port 3003 JSON-RPC 2.0 + Binary `C4TW`):**
+  - Full 2D warp editing (**Christie Warp & Twist**) for **M 4K25 / M 4K+25 RGB**, **Griffyn 4K35/4K50-RGB**, **D4K40-RGB**, and **Boxer 2K/4K** using compiled 2D binary `C4TW` (built off the UI isolate, hardware-verified on **M 4K+25 RGB**, **M 4K25 RGB**, and **Boxer 2K30** without requiring a Twist license signature, with lossless recall from embedded UTF-16LE `<RBFWarp>` XML).
+  - **Bezier | Linear Mode Toggle:** Switch between smooth curved lines & smooth image deformation (cubic RBF / Catmull-Rom) and straight-line piecewise bilinear deformation (`_Bilinear2D`) across single-projector canvas, multi-projector Wall canvas, resampling, `C4TW` compilation, `.pgrid`, `.twistx`, and recall.
+  - Real-time on-screen alignment reticle (`sprites:*`), 1-click **Recall Slot N** (with clean flat `3×3` reset on empty slots), **Apply Slot N**, **Auto-apply**, `3×3 / 5×5 / 7×7 / 9×9` quick presets (`2..33` custom `Cols`/`Rows`), lossless multi-projector `.twistx` import/export, and `.pgrid` persistence.
+- **Shared Multi-Projector Wall Canvas:**
+  - Select 2 or more Christie projectors to edit the entire wall side-by-side on one zoomable canvas with visible overlap bands (`0%–30%`), click-to-switch neighbor tiles, `Wall` / `Focus` view toggle (`F`), `Recall All`, `Apply All`, `Toggle test grid on all projectors`, and wall-wide `.twistx` distribution by IP.
+- **Christie Unified `General | Panel` Control Bar & All-Inputs Signal Monitor:**
+  - Moved **Lens shift** (with Throw ratio) onto the **General** tab to match Panasonic (`Power / Shutter / OSD`, `Inputs`, `Lens shift`, `Test pattern`) and removed nested Christie sub-tabs.
+  - Live monitoring of **every installed input port simultaneously** over TCP 3003 (`video:getInputInfo`) with real connector badges (`HDMI`, `DVI`, `DP`, `SDI`, `HDBaseT`, `SDVoE`, `Link`) and per-input custom user aliases saved in `.pgrid`.
+  - Turned all remaining Christie settings (`Light`, `Projector menus`, `Device & network`, lens actions, and custom TCP 3002 commands) into customizable, collapsible **Panel** cards persisted in `christie_panel.json` — with Edit mode, drag-and-drop reordering, inline rename, icon picker, multi-page support, `Ctrl+F` search, and the **Christie Command Library** dialog.
+- **Projector Card Temperature, Spacing & Lens Throw Ratio:**
+  - Restored live intake/exhaust (`In` / `Ex`) temperature readings with alert coloring at the top of canvas projector cards and increased vertical line spacing (`120 px` card height / `20 px` gap, preserving the `140 px` row stride).
+  - Added automatic **Throw ratio** readout in the **Lens shift** card for both **Panasonic** (`QVX:LNES6` + `QVX:LNEI1` fallback and ET-D75LE / ET-D3LE / ET-DLE / ET-C1 / ET-EL / ET-EM catalog with body overrides) and **Christie** (`SYST` / `CONF` parsing).
+- **Panasonic Power Status, 4-Lamp Ignition & Free Grid Updates:**
+  - Automatic fallback to `QPW` (`001`/`000`) when `QVX:POWI1` returns `ER401` (verified on **PT-RZ31K** and **PT-DS20K2**).
+  - Added `DS20K2` (`58_00_22`) and `DZ21K2` (`58_00_26`) to Free Grid older models, binary `MODEL INFO` (`02 00 85 03`) fallback for legacy unmapped `MIDS1` replies (e.g. **PT-RZ31K**), and `PT-RZ31K` laser-model detection.
+  - Restored the **`Start 4 lamps / finish reset`** button inside **PowerCard** (automatically hidden when only laser Panasonic models are selected).
+
 ## [2.2.0] - 2026-12-25
 
 The control bar has a new Panel tab: your own command panel, filled from a library of projector commands. It takes the place of the System and Custom tabs.

@@ -32,7 +32,12 @@ mixin _$ProjectorNode {
  bool get lensLocked;/// The Free grid curve handles of this projector's memories PC-1 to PC-3
 /// (the projector holds only the dense table they make). Saved with the
 /// project, written when a Store goes through, kept out of undo.
- FreeGridCurves? get freeGridCurves;
+ FreeGridCurves? get freeGridCurves;/// Saved Christie Twist RBF control grid for this projector. Saved with
+/// the `.pgrid` project, kept out of layout undo.
+ ChristieTwistGrid? get christieWarp;/// User-defined aliases for Christie input ports (keyed by firmware `SIN`
+/// index, e.g. `{1: 'Main Watchout', 2: 'Backup'}`). Saved with `.pgrid`,
+/// kept out of layout undo.
+ Map<int, String> get christieInputLabels;
 /// Create a copy of ProjectorNode
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -44,20 +49,20 @@ $ProjectorNodeCopyWith<ProjectorNode> get copyWith => _$ProjectorNodeCopyWithImp
 @override
 bool operator ==(Object other) {
   final _this = this as ProjectorNode;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProjectorNode&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.modelName, _this.modelName) || other.modelName == _this.modelName)&&(identical(other.connectionGeneration, _this.connectionGeneration) || other.connectionGeneration == _this.connectionGeneration)&&(identical(other.ipAddress, _this.ipAddress) || other.ipAddress == _this.ipAddress)&&(identical(other.brand, _this.brand) || other.brand == _this.brand)&&(identical(other.port, _this.port) || other.port == _this.port)&&(identical(other.login, _this.login) || other.login == _this.login)&&(identical(other.password, _this.password) || other.password == _this.password)&&(identical(other.x, _this.x) || other.x == _this.x)&&(identical(other.y, _this.y) || other.y == _this.y)&&(identical(other.powerStatus, _this.powerStatus) || other.powerStatus == _this.powerStatus)&&(identical(other.shutterStatus, _this.shutterStatus) || other.shutterStatus == _this.shutterStatus)&&(identical(other.connectionStatus, _this.connectionStatus) || other.connectionStatus == _this.connectionStatus)&&(identical(other.polled, _this.polled) || other.polled == _this.polled)&&(identical(other.serialNumber, _this.serialNumber) || other.serialNumber == _this.serialNumber)&&(identical(other.runtime, _this.runtime) || other.runtime == _this.runtime)&&(identical(other.lightRuntime, _this.lightRuntime) || other.lightRuntime == _this.lightRuntime)&&(identical(other.intakeTemp, _this.intakeTemp) || other.intakeTemp == _this.intakeTemp)&&(identical(other.exhaustTemp, _this.exhaustTemp) || other.exhaustTemp == _this.exhaustTemp)&&(identical(other.acVoltage, _this.acVoltage) || other.acVoltage == _this.acVoltage)&&(identical(other.errors, _this.errors) || other.errors == _this.errors)&&(identical(other.input, _this.input) || other.input == _this.input)&&(identical(other.signal, _this.signal) || other.signal == _this.signal)&&(identical(other.lensThrowRatio, _this.lensThrowRatio) || other.lensThrowRatio == _this.lensThrowRatio)&&(identical(other.activeLamps, _this.activeLamps) || other.activeLamps == _this.activeLamps)&&(identical(other.testPattern, _this.testPattern) || other.testPattern == _this.testPattern)&&(identical(other.lastSeen, _this.lastSeen) || other.lastSeen == _this.lastSeen)&&(identical(other.groupId, _this.groupId) || other.groupId == _this.groupId)&&(identical(other.lensLocked, _this.lensLocked) || other.lensLocked == _this.lensLocked)&&(identical(other.freeGridCurves, _this.freeGridCurves) || other.freeGridCurves == _this.freeGridCurves));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProjectorNode&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.modelName, _this.modelName) || other.modelName == _this.modelName)&&(identical(other.connectionGeneration, _this.connectionGeneration) || other.connectionGeneration == _this.connectionGeneration)&&(identical(other.ipAddress, _this.ipAddress) || other.ipAddress == _this.ipAddress)&&(identical(other.brand, _this.brand) || other.brand == _this.brand)&&(identical(other.port, _this.port) || other.port == _this.port)&&(identical(other.login, _this.login) || other.login == _this.login)&&(identical(other.password, _this.password) || other.password == _this.password)&&(identical(other.x, _this.x) || other.x == _this.x)&&(identical(other.y, _this.y) || other.y == _this.y)&&(identical(other.powerStatus, _this.powerStatus) || other.powerStatus == _this.powerStatus)&&(identical(other.shutterStatus, _this.shutterStatus) || other.shutterStatus == _this.shutterStatus)&&(identical(other.connectionStatus, _this.connectionStatus) || other.connectionStatus == _this.connectionStatus)&&(identical(other.polled, _this.polled) || other.polled == _this.polled)&&(identical(other.serialNumber, _this.serialNumber) || other.serialNumber == _this.serialNumber)&&(identical(other.runtime, _this.runtime) || other.runtime == _this.runtime)&&(identical(other.lightRuntime, _this.lightRuntime) || other.lightRuntime == _this.lightRuntime)&&(identical(other.intakeTemp, _this.intakeTemp) || other.intakeTemp == _this.intakeTemp)&&(identical(other.exhaustTemp, _this.exhaustTemp) || other.exhaustTemp == _this.exhaustTemp)&&(identical(other.acVoltage, _this.acVoltage) || other.acVoltage == _this.acVoltage)&&(identical(other.errors, _this.errors) || other.errors == _this.errors)&&(identical(other.input, _this.input) || other.input == _this.input)&&(identical(other.signal, _this.signal) || other.signal == _this.signal)&&(identical(other.lensThrowRatio, _this.lensThrowRatio) || other.lensThrowRatio == _this.lensThrowRatio)&&(identical(other.activeLamps, _this.activeLamps) || other.activeLamps == _this.activeLamps)&&(identical(other.testPattern, _this.testPattern) || other.testPattern == _this.testPattern)&&(identical(other.lastSeen, _this.lastSeen) || other.lastSeen == _this.lastSeen)&&(identical(other.groupId, _this.groupId) || other.groupId == _this.groupId)&&(identical(other.lensLocked, _this.lensLocked) || other.lensLocked == _this.lensLocked)&&(identical(other.freeGridCurves, _this.freeGridCurves) || other.freeGridCurves == _this.freeGridCurves)&&(identical(other.christieWarp, _this.christieWarp) || other.christieWarp == _this.christieWarp)&&const DeepCollectionEquality().equals(other.christieInputLabels, _this.christieInputLabels));
 }
 
 
 @override
 int get hashCode {
   final _this = this as ProjectorNode;
-  return Object.hashAll([runtimeType,_this.id,_this.name,_this.modelName,_this.connectionGeneration,_this.ipAddress,_this.brand,_this.port,_this.login,_this.password,_this.x,_this.y,_this.powerStatus,_this.shutterStatus,_this.connectionStatus,_this.polled,_this.serialNumber,_this.runtime,_this.lightRuntime,_this.intakeTemp,_this.exhaustTemp,_this.acVoltage,_this.errors,_this.input,_this.signal,_this.lensThrowRatio,_this.activeLamps,_this.testPattern,_this.lastSeen,_this.groupId,_this.lensLocked,_this.freeGridCurves]);
+  return Object.hashAll([runtimeType,_this.id,_this.name,_this.modelName,_this.connectionGeneration,_this.ipAddress,_this.brand,_this.port,_this.login,_this.password,_this.x,_this.y,_this.powerStatus,_this.shutterStatus,_this.connectionStatus,_this.polled,_this.serialNumber,_this.runtime,_this.lightRuntime,_this.intakeTemp,_this.exhaustTemp,_this.acVoltage,_this.errors,_this.input,_this.signal,_this.lensThrowRatio,_this.activeLamps,_this.testPattern,_this.lastSeen,_this.groupId,_this.lensLocked,_this.freeGridCurves,_this.christieWarp,const DeepCollectionEquality().hash(_this.christieInputLabels)]);
 }
 
 @override
 String toString() {
   final _this = this as ProjectorNode;
-  return 'ProjectorNode(id: ${_this.id}, name: ${_this.name}, modelName: ${_this.modelName}, connectionGeneration: ${_this.connectionGeneration}, ipAddress: ${_this.ipAddress}, brand: ${_this.brand}, port: ${_this.port}, login: ${_this.login}, password: ${_this.password}, x: ${_this.x}, y: ${_this.y}, powerStatus: ${_this.powerStatus}, shutterStatus: ${_this.shutterStatus}, connectionStatus: ${_this.connectionStatus}, polled: ${_this.polled}, serialNumber: ${_this.serialNumber}, runtime: ${_this.runtime}, lightRuntime: ${_this.lightRuntime}, intakeTemp: ${_this.intakeTemp}, exhaustTemp: ${_this.exhaustTemp}, acVoltage: ${_this.acVoltage}, errors: ${_this.errors}, input: ${_this.input}, signal: ${_this.signal}, lensThrowRatio: ${_this.lensThrowRatio}, activeLamps: ${_this.activeLamps}, testPattern: ${_this.testPattern}, lastSeen: ${_this.lastSeen}, groupId: ${_this.groupId}, lensLocked: ${_this.lensLocked}, freeGridCurves: ${_this.freeGridCurves})';
+  return 'ProjectorNode(id: ${_this.id}, name: ${_this.name}, modelName: ${_this.modelName}, connectionGeneration: ${_this.connectionGeneration}, ipAddress: ${_this.ipAddress}, brand: ${_this.brand}, port: ${_this.port}, login: ${_this.login}, password: ${_this.password}, x: ${_this.x}, y: ${_this.y}, powerStatus: ${_this.powerStatus}, shutterStatus: ${_this.shutterStatus}, connectionStatus: ${_this.connectionStatus}, polled: ${_this.polled}, serialNumber: ${_this.serialNumber}, runtime: ${_this.runtime}, lightRuntime: ${_this.lightRuntime}, intakeTemp: ${_this.intakeTemp}, exhaustTemp: ${_this.exhaustTemp}, acVoltage: ${_this.acVoltage}, errors: ${_this.errors}, input: ${_this.input}, signal: ${_this.signal}, lensThrowRatio: ${_this.lensThrowRatio}, activeLamps: ${_this.activeLamps}, testPattern: ${_this.testPattern}, lastSeen: ${_this.lastSeen}, groupId: ${_this.groupId}, lensLocked: ${_this.lensLocked}, freeGridCurves: ${_this.freeGridCurves}, christieWarp: ${_this.christieWarp}, christieInputLabels: ${_this.christieInputLabels})';
 }
 
 
@@ -68,7 +73,7 @@ abstract mixin class $ProjectorNodeCopyWith<$Res>  {
   factory $ProjectorNodeCopyWith(ProjectorNode value, $Res Function(ProjectorNode) _then) = _$ProjectorNodeCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, String? modelName, int connectionGeneration, String ipAddress, ProjectorBrand brand, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, bool polled, String serialNumber, String runtime, String lightRuntime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, String? lensThrowRatio, int activeLamps, String? testPattern, DateTime? lastSeen, String? groupId, bool lensLocked, FreeGridCurves? freeGridCurves
+ String id, String name, String? modelName, int connectionGeneration, String ipAddress, ProjectorBrand brand, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, bool polled, String serialNumber, String runtime, String lightRuntime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, String? lensThrowRatio, int activeLamps, String? testPattern, DateTime? lastSeen, String? groupId, bool lensLocked, FreeGridCurves? freeGridCurves, ChristieTwistGrid? christieWarp, Map<int, String> christieInputLabels
 });
 
 
@@ -85,7 +90,7 @@ class _$ProjectorNodeCopyWithImpl<$Res>
 
 /// Create a copy of ProjectorNode
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? modelName = freezed,Object? connectionGeneration = null,Object? ipAddress = null,Object? brand = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? polled = null,Object? serialNumber = null,Object? runtime = null,Object? lightRuntime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? lensThrowRatio = freezed,Object? activeLamps = null,Object? testPattern = freezed,Object? lastSeen = freezed,Object? groupId = freezed,Object? lensLocked = null,Object? freeGridCurves = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? modelName = freezed,Object? connectionGeneration = null,Object? ipAddress = null,Object? brand = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? polled = null,Object? serialNumber = null,Object? runtime = null,Object? lightRuntime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? lensThrowRatio = freezed,Object? activeLamps = null,Object? testPattern = freezed,Object? lastSeen = freezed,Object? groupId = freezed,Object? lensLocked = null,Object? freeGridCurves = freezed,Object? christieWarp = freezed,Object? christieInputLabels = null,}) {
   return _then(ProjectorNode(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -118,7 +123,9 @@ as String?,lastSeen: freezed == lastSeen ? _self.lastSeen : lastSeen // ignore: 
 as DateTime?,groupId: freezed == groupId ? _self.groupId : groupId // ignore: cast_nullable_to_non_nullable
 as String?,lensLocked: null == lensLocked ? _self.lensLocked : lensLocked // ignore: cast_nullable_to_non_nullable
 as bool,freeGridCurves: freezed == freeGridCurves ? _self.freeGridCurves : freeGridCurves // ignore: cast_nullable_to_non_nullable
-as FreeGridCurves?,
+as FreeGridCurves?,christieWarp: freezed == christieWarp ? _self.christieWarp : christieWarp // ignore: cast_nullable_to_non_nullable
+as ChristieTwistGrid?,christieInputLabels: null == christieInputLabels ? _self.christieInputLabels : christieInputLabels // ignore: cast_nullable_to_non_nullable
+as Map<int, String>,
   ));
 }
 
@@ -203,10 +210,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String? modelName,  int connectionGeneration,  String ipAddress,  ProjectorBrand brand,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  bool polled,  String serialNumber,  String runtime,  String lightRuntime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? lensThrowRatio,  int activeLamps,  String? testPattern,  DateTime? lastSeen,  String? groupId,  bool lensLocked,  FreeGridCurves? freeGridCurves)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String? modelName,  int connectionGeneration,  String ipAddress,  ProjectorBrand brand,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  bool polled,  String serialNumber,  String runtime,  String lightRuntime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? lensThrowRatio,  int activeLamps,  String? testPattern,  DateTime? lastSeen,  String? groupId,  bool lensLocked,  FreeGridCurves? freeGridCurves,  ChristieTwistGrid? christieWarp,  Map<int, String> christieInputLabels)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _ProjectorNode() when $default != null:
-return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_that.ipAddress,_that.brand,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.polled,_that.serialNumber,_that.runtime,_that.lightRuntime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.lensThrowRatio,_that.activeLamps,_that.testPattern,_that.lastSeen,_that.groupId,_that.lensLocked,_that.freeGridCurves);case _:
+return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_that.ipAddress,_that.brand,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.polled,_that.serialNumber,_that.runtime,_that.lightRuntime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.lensThrowRatio,_that.activeLamps,_that.testPattern,_that.lastSeen,_that.groupId,_that.lensLocked,_that.freeGridCurves,_that.christieWarp,_that.christieInputLabels);case _:
   return orElse();
 
 }
@@ -224,10 +231,10 @@ return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String? modelName,  int connectionGeneration,  String ipAddress,  ProjectorBrand brand,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  bool polled,  String serialNumber,  String runtime,  String lightRuntime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? lensThrowRatio,  int activeLamps,  String? testPattern,  DateTime? lastSeen,  String? groupId,  bool lensLocked,  FreeGridCurves? freeGridCurves)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String? modelName,  int connectionGeneration,  String ipAddress,  ProjectorBrand brand,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  bool polled,  String serialNumber,  String runtime,  String lightRuntime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? lensThrowRatio,  int activeLamps,  String? testPattern,  DateTime? lastSeen,  String? groupId,  bool lensLocked,  FreeGridCurves? freeGridCurves,  ChristieTwistGrid? christieWarp,  Map<int, String> christieInputLabels)  $default,) {final _that = this;
 switch (_that) {
 case _ProjectorNode():
-return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_that.ipAddress,_that.brand,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.polled,_that.serialNumber,_that.runtime,_that.lightRuntime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.lensThrowRatio,_that.activeLamps,_that.testPattern,_that.lastSeen,_that.groupId,_that.lensLocked,_that.freeGridCurves);case _:
+return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_that.ipAddress,_that.brand,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.polled,_that.serialNumber,_that.runtime,_that.lightRuntime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.lensThrowRatio,_that.activeLamps,_that.testPattern,_that.lastSeen,_that.groupId,_that.lensLocked,_that.freeGridCurves,_that.christieWarp,_that.christieInputLabels);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -244,10 +251,10 @@ return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String? modelName,  int connectionGeneration,  String ipAddress,  ProjectorBrand brand,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  bool polled,  String serialNumber,  String runtime,  String lightRuntime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? lensThrowRatio,  int activeLamps,  String? testPattern,  DateTime? lastSeen,  String? groupId,  bool lensLocked,  FreeGridCurves? freeGridCurves)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String? modelName,  int connectionGeneration,  String ipAddress,  ProjectorBrand brand,  int port,  String login,  String password,  double x,  double y,  PowerStatus powerStatus,  ShutterStatus shutterStatus,  ConnectionStatus connectionStatus,  bool polled,  String serialNumber,  String runtime,  String lightRuntime,  String intakeTemp,  String exhaustTemp,  String acVoltage,  String errors,  String input,  String signal,  String? lensThrowRatio,  int activeLamps,  String? testPattern,  DateTime? lastSeen,  String? groupId,  bool lensLocked,  FreeGridCurves? freeGridCurves,  ChristieTwistGrid? christieWarp,  Map<int, String> christieInputLabels)?  $default,) {final _that = this;
 switch (_that) {
 case _ProjectorNode() when $default != null:
-return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_that.ipAddress,_that.brand,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.polled,_that.serialNumber,_that.runtime,_that.lightRuntime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.lensThrowRatio,_that.activeLamps,_that.testPattern,_that.lastSeen,_that.groupId,_that.lensLocked,_that.freeGridCurves);case _:
+return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_that.ipAddress,_that.brand,_that.port,_that.login,_that.password,_that.x,_that.y,_that.powerStatus,_that.shutterStatus,_that.connectionStatus,_that.polled,_that.serialNumber,_that.runtime,_that.lightRuntime,_that.intakeTemp,_that.exhaustTemp,_that.acVoltage,_that.errors,_that.input,_that.signal,_that.lensThrowRatio,_that.activeLamps,_that.testPattern,_that.lastSeen,_that.groupId,_that.lensLocked,_that.freeGridCurves,_that.christieWarp,_that.christieInputLabels);case _:
   return null;
 
 }
@@ -259,7 +266,7 @@ return $default(_that.id,_that.name,_that.modelName,_that.connectionGeneration,_
 
 
 class _ProjectorNode implements ProjectorNode {
-  const _ProjectorNode({required this.id, required this.name, this.modelName, this.connectionGeneration = 0, required this.ipAddress, this.brand = ProjectorBrand.panasonic, this.port = 1024, this.login = 'admin1', this.password = 'panasonic', required this.x, required this.y, this.powerStatus = PowerStatus.standby, this.shutterStatus = ShutterStatus.closed, this.connectionStatus = ConnectionStatus.offline, this.polled = false, this.serialNumber = '-', this.runtime = '-', this.lightRuntime = '-', this.intakeTemp = '-', this.exhaustTemp = '-', this.acVoltage = '-', this.errors = '-', this.input = '-', this.signal = '-', this.lensThrowRatio, this.activeLamps = -1, this.testPattern, this.lastSeen, this.groupId, this.lensLocked = false, this.freeGridCurves});
+  const _ProjectorNode({required this.id, required this.name, this.modelName, this.connectionGeneration = 0, required this.ipAddress, this.brand = ProjectorBrand.panasonic, this.port = 1024, this.login = 'admin1', this.password = 'panasonic', required this.x, required this.y, this.powerStatus = PowerStatus.standby, this.shutterStatus = ShutterStatus.closed, this.connectionStatus = ConnectionStatus.offline, this.polled = false, this.serialNumber = '-', this.runtime = '-', this.lightRuntime = '-', this.intakeTemp = '-', this.exhaustTemp = '-', this.acVoltage = '-', this.errors = '-', this.input = '-', this.signal = '-', this.lensThrowRatio, this.activeLamps = -1, this.testPattern, this.lastSeen, this.groupId, this.lensLocked = false, this.freeGridCurves, this.christieWarp,  Map<int, String> christieInputLabels = const <int, String>{}}): _christieInputLabels = christieInputLabels;
   
 
 @override final  String id;
@@ -310,6 +317,22 @@ class _ProjectorNode implements ProjectorNode {
 /// (the projector holds only the dense table they make). Saved with the
 /// project, written when a Store goes through, kept out of undo.
 @override final  FreeGridCurves? freeGridCurves;
+/// Saved Christie Twist RBF control grid for this projector. Saved with
+/// the `.pgrid` project, kept out of layout undo.
+@override final  ChristieTwistGrid? christieWarp;
+/// User-defined aliases for Christie input ports (keyed by firmware `SIN`
+/// index, e.g. `{1: 'Main Watchout', 2: 'Backup'}`). Saved with `.pgrid`,
+/// kept out of layout undo.
+ final  Map<int, String> _christieInputLabels;
+/// User-defined aliases for Christie input ports (keyed by firmware `SIN`
+/// index, e.g. `{1: 'Main Watchout', 2: 'Backup'}`). Saved with `.pgrid`,
+/// kept out of layout undo.
+@override@JsonKey() Map<int, String> get christieInputLabels {
+  if (_christieInputLabels is EqualUnmodifiableMapView) return _christieInputLabels;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_christieInputLabels);
+}
+
 
 /// Create a copy of ProjectorNode
 /// with the given fields replaced by the non-null parameter values.
@@ -321,18 +344,18 @@ _$ProjectorNodeCopyWith<_ProjectorNode> get copyWith => __$ProjectorNodeCopyWith
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProjectorNode&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.modelName, modelName) || other.modelName == modelName)&&(identical(other.connectionGeneration, connectionGeneration) || other.connectionGeneration == connectionGeneration)&&(identical(other.ipAddress, ipAddress) || other.ipAddress == ipAddress)&&(identical(other.brand, brand) || other.brand == brand)&&(identical(other.port, port) || other.port == port)&&(identical(other.login, login) || other.login == login)&&(identical(other.password, password) || other.password == password)&&(identical(other.x, x) || other.x == x)&&(identical(other.y, y) || other.y == y)&&(identical(other.powerStatus, powerStatus) || other.powerStatus == powerStatus)&&(identical(other.shutterStatus, shutterStatus) || other.shutterStatus == shutterStatus)&&(identical(other.connectionStatus, connectionStatus) || other.connectionStatus == connectionStatus)&&(identical(other.polled, polled) || other.polled == polled)&&(identical(other.serialNumber, serialNumber) || other.serialNumber == serialNumber)&&(identical(other.runtime, runtime) || other.runtime == runtime)&&(identical(other.lightRuntime, lightRuntime) || other.lightRuntime == lightRuntime)&&(identical(other.intakeTemp, intakeTemp) || other.intakeTemp == intakeTemp)&&(identical(other.exhaustTemp, exhaustTemp) || other.exhaustTemp == exhaustTemp)&&(identical(other.acVoltage, acVoltage) || other.acVoltage == acVoltage)&&(identical(other.errors, errors) || other.errors == errors)&&(identical(other.input, input) || other.input == input)&&(identical(other.signal, signal) || other.signal == signal)&&(identical(other.lensThrowRatio, lensThrowRatio) || other.lensThrowRatio == lensThrowRatio)&&(identical(other.activeLamps, activeLamps) || other.activeLamps == activeLamps)&&(identical(other.testPattern, testPattern) || other.testPattern == testPattern)&&(identical(other.lastSeen, lastSeen) || other.lastSeen == lastSeen)&&(identical(other.groupId, groupId) || other.groupId == groupId)&&(identical(other.lensLocked, lensLocked) || other.lensLocked == lensLocked)&&(identical(other.freeGridCurves, freeGridCurves) || other.freeGridCurves == freeGridCurves));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ProjectorNode&&(identical(other.id, id) || other.id == id)&&(identical(other.name, name) || other.name == name)&&(identical(other.modelName, modelName) || other.modelName == modelName)&&(identical(other.connectionGeneration, connectionGeneration) || other.connectionGeneration == connectionGeneration)&&(identical(other.ipAddress, ipAddress) || other.ipAddress == ipAddress)&&(identical(other.brand, brand) || other.brand == brand)&&(identical(other.port, port) || other.port == port)&&(identical(other.login, login) || other.login == login)&&(identical(other.password, password) || other.password == password)&&(identical(other.x, x) || other.x == x)&&(identical(other.y, y) || other.y == y)&&(identical(other.powerStatus, powerStatus) || other.powerStatus == powerStatus)&&(identical(other.shutterStatus, shutterStatus) || other.shutterStatus == shutterStatus)&&(identical(other.connectionStatus, connectionStatus) || other.connectionStatus == connectionStatus)&&(identical(other.polled, polled) || other.polled == polled)&&(identical(other.serialNumber, serialNumber) || other.serialNumber == serialNumber)&&(identical(other.runtime, runtime) || other.runtime == runtime)&&(identical(other.lightRuntime, lightRuntime) || other.lightRuntime == lightRuntime)&&(identical(other.intakeTemp, intakeTemp) || other.intakeTemp == intakeTemp)&&(identical(other.exhaustTemp, exhaustTemp) || other.exhaustTemp == exhaustTemp)&&(identical(other.acVoltage, acVoltage) || other.acVoltage == acVoltage)&&(identical(other.errors, errors) || other.errors == errors)&&(identical(other.input, input) || other.input == input)&&(identical(other.signal, signal) || other.signal == signal)&&(identical(other.lensThrowRatio, lensThrowRatio) || other.lensThrowRatio == lensThrowRatio)&&(identical(other.activeLamps, activeLamps) || other.activeLamps == activeLamps)&&(identical(other.testPattern, testPattern) || other.testPattern == testPattern)&&(identical(other.lastSeen, lastSeen) || other.lastSeen == lastSeen)&&(identical(other.groupId, groupId) || other.groupId == groupId)&&(identical(other.lensLocked, lensLocked) || other.lensLocked == lensLocked)&&(identical(other.freeGridCurves, freeGridCurves) || other.freeGridCurves == freeGridCurves)&&(identical(other.christieWarp, christieWarp) || other.christieWarp == christieWarp)&&const DeepCollectionEquality().equals(other.christieInputLabels, _christieInputLabels));
 }
 
 
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,id,name,modelName,connectionGeneration,ipAddress,brand,port,login,password,x,y,powerStatus,shutterStatus,connectionStatus,polled,serialNumber,runtime,lightRuntime,intakeTemp,exhaustTemp,acVoltage,errors,input,signal,lensThrowRatio,activeLamps,testPattern,lastSeen,groupId,lensLocked,freeGridCurves]);
+    return Object.hashAll([runtimeType,id,name,modelName,connectionGeneration,ipAddress,brand,port,login,password,x,y,powerStatus,shutterStatus,connectionStatus,polled,serialNumber,runtime,lightRuntime,intakeTemp,exhaustTemp,acVoltage,errors,input,signal,lensThrowRatio,activeLamps,testPattern,lastSeen,groupId,lensLocked,freeGridCurves,christieWarp,const DeepCollectionEquality().hash(_christieInputLabels)]);
 }
 
 @override
 String toString() {
-    return 'ProjectorNode(id: $id, name: $name, modelName: $modelName, connectionGeneration: $connectionGeneration, ipAddress: $ipAddress, brand: $brand, port: $port, login: $login, password: $password, x: $x, y: $y, powerStatus: $powerStatus, shutterStatus: $shutterStatus, connectionStatus: $connectionStatus, polled: $polled, serialNumber: $serialNumber, runtime: $runtime, lightRuntime: $lightRuntime, intakeTemp: $intakeTemp, exhaustTemp: $exhaustTemp, acVoltage: $acVoltage, errors: $errors, input: $input, signal: $signal, lensThrowRatio: $lensThrowRatio, activeLamps: $activeLamps, testPattern: $testPattern, lastSeen: $lastSeen, groupId: $groupId, lensLocked: $lensLocked, freeGridCurves: $freeGridCurves)';
+    return 'ProjectorNode(id: $id, name: $name, modelName: $modelName, connectionGeneration: $connectionGeneration, ipAddress: $ipAddress, brand: $brand, port: $port, login: $login, password: $password, x: $x, y: $y, powerStatus: $powerStatus, shutterStatus: $shutterStatus, connectionStatus: $connectionStatus, polled: $polled, serialNumber: $serialNumber, runtime: $runtime, lightRuntime: $lightRuntime, intakeTemp: $intakeTemp, exhaustTemp: $exhaustTemp, acVoltage: $acVoltage, errors: $errors, input: $input, signal: $signal, lensThrowRatio: $lensThrowRatio, activeLamps: $activeLamps, testPattern: $testPattern, lastSeen: $lastSeen, groupId: $groupId, lensLocked: $lensLocked, freeGridCurves: $freeGridCurves, christieWarp: $christieWarp, christieInputLabels: $christieInputLabels)';
 }
 
 
@@ -343,7 +366,7 @@ abstract mixin class _$ProjectorNodeCopyWith<$Res> implements $ProjectorNodeCopy
   factory _$ProjectorNodeCopyWith(_ProjectorNode value, $Res Function(_ProjectorNode) _then) = __$ProjectorNodeCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, String? modelName, int connectionGeneration, String ipAddress, ProjectorBrand brand, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, bool polled, String serialNumber, String runtime, String lightRuntime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, String? lensThrowRatio, int activeLamps, String? testPattern, DateTime? lastSeen, String? groupId, bool lensLocked, FreeGridCurves? freeGridCurves
+ String id, String name, String? modelName, int connectionGeneration, String ipAddress, ProjectorBrand brand, int port, String login, String password, double x, double y, PowerStatus powerStatus, ShutterStatus shutterStatus, ConnectionStatus connectionStatus, bool polled, String serialNumber, String runtime, String lightRuntime, String intakeTemp, String exhaustTemp, String acVoltage, String errors, String input, String signal, String? lensThrowRatio, int activeLamps, String? testPattern, DateTime? lastSeen, String? groupId, bool lensLocked, FreeGridCurves? freeGridCurves, ChristieTwistGrid? christieWarp, Map<int, String> christieInputLabels
 });
 
 
@@ -360,7 +383,7 @@ class __$ProjectorNodeCopyWithImpl<$Res>
 
 /// Create a copy of ProjectorNode
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? modelName = freezed,Object? connectionGeneration = null,Object? ipAddress = null,Object? brand = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? polled = null,Object? serialNumber = null,Object? runtime = null,Object? lightRuntime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? lensThrowRatio = freezed,Object? activeLamps = null,Object? testPattern = freezed,Object? lastSeen = freezed,Object? groupId = freezed,Object? lensLocked = null,Object? freeGridCurves = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? modelName = freezed,Object? connectionGeneration = null,Object? ipAddress = null,Object? brand = null,Object? port = null,Object? login = null,Object? password = null,Object? x = null,Object? y = null,Object? powerStatus = null,Object? shutterStatus = null,Object? connectionStatus = null,Object? polled = null,Object? serialNumber = null,Object? runtime = null,Object? lightRuntime = null,Object? intakeTemp = null,Object? exhaustTemp = null,Object? acVoltage = null,Object? errors = null,Object? input = null,Object? signal = null,Object? lensThrowRatio = freezed,Object? activeLamps = null,Object? testPattern = freezed,Object? lastSeen = freezed,Object? groupId = freezed,Object? lensLocked = null,Object? freeGridCurves = freezed,Object? christieWarp = freezed,Object? christieInputLabels = null,}) {
   return _then(_ProjectorNode(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -393,7 +416,9 @@ as String?,lastSeen: freezed == lastSeen ? _self.lastSeen : lastSeen // ignore: 
 as DateTime?,groupId: freezed == groupId ? _self.groupId : groupId // ignore: cast_nullable_to_non_nullable
 as String?,lensLocked: null == lensLocked ? _self.lensLocked : lensLocked // ignore: cast_nullable_to_non_nullable
 as bool,freeGridCurves: freezed == freeGridCurves ? _self.freeGridCurves : freeGridCurves // ignore: cast_nullable_to_non_nullable
-as FreeGridCurves?,
+as FreeGridCurves?,christieWarp: freezed == christieWarp ? _self.christieWarp : christieWarp // ignore: cast_nullable_to_non_nullable
+as ChristieTwistGrid?,christieInputLabels: null == christieInputLabels ? _self._christieInputLabels : christieInputLabels // ignore: cast_nullable_to_non_nullable
+as Map<int, String>,
   ));
 }
 

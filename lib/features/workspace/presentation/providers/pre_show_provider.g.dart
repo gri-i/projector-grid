@@ -69,7 +69,7 @@ final class PreShowProvider extends $NotifierProvider<PreShow, PreShowState> {
   }
 }
 
-String _$preShowHash() => r'252a0e1d9ebf9045237332c91df97637c46ba9a2';
+String _$preShowHash() => r'a9ae8cfb58f60b49e0b90f94b850f52195aea282';
 
 /// One projector's pre-show while a Remote Preview of it is open — in the
 /// app's dialog or on a web page — so both show the same state and either can

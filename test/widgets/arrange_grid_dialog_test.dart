@@ -214,7 +214,7 @@ void main() {
     'the preview is as large as it can be and never above half size',
     (tester) async {
       await open(tester, count: 2);
-      // 2 projectors: 1 row of 2, drawn at half size: 140 x 100 -> 70 x 50.
+      // 2 projectors: 1 row of 2, drawn at half size: 140 x 120 -> 70 x 60.
       final first = tester.getSize(
         find
             .descendant(
@@ -223,7 +223,7 @@ void main() {
             )
             .at(1),
       );
-      expect(first, const Size(70, 50));
+      expect(first, const Size(70, 60));
     },
   );
 
@@ -315,9 +315,9 @@ void main() {
     await type(tester, _hGap, '20');
     await type(tester, _rows, '40');
     await type(tester, _columns, '1');
-    // 40 * 100 + 39 * 40 = 5560.
+    // 40 * 120 + 39 * 20 = 5580.
     expect(
-      find.text('Too tall for the canvas: 5560 of 3000 px'),
+      find.text('Too tall for the canvas: 5580 of 3000 px'),
       findsOneWidget,
     );
     expect(tester.widget<FilledButton>(find.byKey(_action)).onPressed, isNull);
@@ -972,11 +972,11 @@ void main() {
     bool outlined(ValueKey<String> key) =>
         tester.widget<StepperNumberField>(find.byKey(key)).error;
 
-    // 4 columns hold 99 in 25 rows: 25 * 100 + 24 * 40 = 3460.
+    // 4 columns hold 99 in 25 rows: 25 * 120 + 24 * 20 = 3480.
     await type(tester, _rows, '25');
     await type(tester, _columns, '4');
     expect(
-      find.text('Too tall for the canvas: 3460 of 3000 px'),
+      find.text('Too tall for the canvas: 3480 of 3000 px'),
       findsOneWidget,
     );
     expect(outlined(_columns), isTrue);

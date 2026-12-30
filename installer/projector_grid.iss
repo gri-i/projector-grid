@@ -16,7 +16,7 @@ DisableProgramGroupPage=yes
 ; An info page, not LicenseFile: GPL section 9 does not require acceptance to run the program.
 InfoBeforeFile=LICENSE.md
 OutputDir=installer\output\
-OutputBaseFilename=ProjectorGrid_Setup
+OutputBaseFilename=ProjectorGrid_Setup_{#AppVersion}
 Compression=lzma
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible

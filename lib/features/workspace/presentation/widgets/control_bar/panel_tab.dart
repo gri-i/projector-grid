@@ -6,11 +6,13 @@ import '../../../domain/command_panel.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_search.dart';
 import '../../../domain/panel_support.dart';
+import '../../providers/christie_panel_provider.dart';
 import '../../providers/command_panel_provider.dart';
 import '../command_library/command_library_dialog.dart';
 import '../common/app_dropdown.dart';
 import '../common/dialog_parts.dart';
 import '../common/focus_clear_of_fade.dart';
+import 'christie_panel_tab.dart';
 import 'control_bar_parts.dart';
 import '../panel/new_card_dialog.dart';
 import 'control_bar_scroll.dart';
@@ -132,6 +134,15 @@ class _PanelTabState extends ConsumerState<PanelTab> {
 
   @override
   Widget build(BuildContext context) {
+    final christieNodes = ref.watch(selectedChristieNodesProvider);
+    if (christieNodes.isNotEmpty) {
+      return ChristiePanelTab(
+        nodes: christieNodes,
+        searching: widget.searching,
+        searchRequest: widget.searchRequest,
+        onCloseSearch: widget.onCloseSearch,
+      );
+    }
     final panel = ref.watch(commandPanelProvider);
     final page = panel.currentPage;
     final editing = PanelEditScope.of(context);

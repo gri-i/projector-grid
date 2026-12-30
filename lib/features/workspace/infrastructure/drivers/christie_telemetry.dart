@@ -1,4 +1,5 @@
-﻿import '../../domain/projector_node.dart';
+import '../../domain/lens_throw_ratio.dart';
+import '../../domain/projector_node.dart';
 import '../../domain/projector_telemetry.dart';
 
 /// Session-local cache: snapshots replace a group; deltas merge only that item.
@@ -96,28 +97,8 @@ class ChristieTelemetryState {
     }
   }
 
-  static final _throwRatioPattern = RegExp(
-    r'^([0-9]+(?:[.,][0-9]+)?)(?:\s*:\s*1)?\s*[-–—]\s*([0-9]+(?:[.,][0-9]+)?)\s*:\s*1$',
-  );
-
-  static String? _parseThrowRatio(Object? raw) {
-    final match = _throwRatioPattern.firstMatch(
-      raw is String ? raw.trim() : '',
-    );
-    if (match == null) return null;
-    final start = match[1]!.replaceAll(',', '.');
-    final end = match[2]!.replaceAll(',', '.');
-    final lower = double.tryParse(start);
-    final upper = double.tryParse(end);
-    if (lower == null ||
-        upper == null ||
-        !upper.isFinite ||
-        lower <= 0 ||
-        lower >= upper) {
-      return null;
-    }
-    return '$start–$end:1';
-  }
+  static String? _parseThrowRatio(Object? raw) =>
+      raw is String ? parseThrowRatio(raw) : null;
 
   ProjectorTelemetry snapshot({
     ConnectionStatus connectionStatus = ConnectionStatus.connected,
@@ -194,9 +175,31 @@ class ChristieTelemetryState {
     // stable item index also works when descriptions are localized.
     final rawModel = _groups['CONF']?[0]?['value'];
     final model = rawModel is String ? rawModel.trim() : '';
-    final rawLens = _groups['SYST']?[29]?['value'];
-    final throwRatio = connectionStatus == ConnectionStatus.connected
-        ? _parseThrowRatio(rawLens)
+    String? findThrowRatio() {
+      final direct = _parseThrowRatio(_groups['SYST']?[29]?['value']);
+      if (direct != null) return direct;
+      final items = [...?_groups['SYST']?.values, ...?_groups['CONF']?.values];
+      for (final item in items) {
+        final desc = '${item['desc'] ?? item['name'] ?? ''}'.toLowerCase();
+        if (desc.contains('lens') ||
+            desc.contains('throw') ||
+            desc.contains('объектив') ||
+            desc.contains('проекц')) {
+          final parsed = _parseThrowRatio(item['value']);
+          if (parsed != null) return parsed;
+        }
+      }
+      for (final item in items) {
+        final parsed = _parseThrowRatio(item['value']);
+        if (parsed != null) return parsed;
+      }
+      return null;
+    }
+
+    final throwRatio =
+        (connectionStatus == ConnectionStatus.connected ||
+            connectionStatus == ConnectionStatus.unprotected)
+        ? findThrowRatio()
         : null;
     return ProjectorTelemetry(
       modelName: model.isNotEmpty && model != '-' && model != 'N/A'
@@ -216,16 +219,12 @@ class ChristieTelemetryState {
       // Use stable numeric status indices verified on Christie firmware first
       // so telemetry works in any projector UI language; keep EN/RU text
       // fallback for models whose status tables use different indices.
-      runtime: fieldByIdxOrText(
-        'SYST',
-        const [0],
-        (s) => s == 'projector hours' || s == 'часы работы проектора',
-      ),
-      intakeTemp: fieldByIdxOrText(
-        'TEMP',
-        const [2],
-        (s) => s.contains('air intake') || s.contains('на входе воздуха'),
-      ),
+      runtime: fieldByIdxOrText('SYST', const [
+        0,
+      ], (s) => s == 'projector hours' || s == 'часы работы проектора'),
+      intakeTemp: fieldByIdxOrText('TEMP', const [
+        2,
+      ], (s) => s.contains('air intake') || s.contains('на входе воздуха')),
       exhaustTemp: fieldByIdxOrText(
         'TEMP',
         const [],

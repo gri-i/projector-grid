@@ -3,11 +3,13 @@
 import '../../../../core/services/christie_serial_client.dart';
 import '../../../../core/services/christie_serial_protocol.dart';
 import '../../../../core/services/projector_probe_result.dart';
+import '../../domain/christie_input_info.dart';
 import '../../domain/christie_network.dart';
 import '../../domain/christie_warp_map.dart';
 import '../../domain/projector_command.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_telemetry.dart';
+import 'christie_twist_client.dart';
 import 'christie_web_client.dart';
 import 'projector_driver.dart';
 
@@ -41,6 +43,7 @@ class ChristieDriver implements ProjectorDriver {
 
   final Map<String, ChristieSerialClient> _serialClients = {};
   final Map<String, ChristieWebClient> _webClients = {};
+  final Map<String, ChristieTwist3003Client> _twistClients = {};
   final Map<String, Map<int, String>> _inputLabels = {};
   final Map<String, bool> _activeKeypadMotion = {};
   bool _disposed = false;
@@ -72,6 +75,12 @@ class ChristieDriver implements ProjectorDriver {
         _webClients.remove(id)?.dispose();
       }
     }
+    for (final id in _twistClients.keys.toList()) {
+      final node = endpoints[id];
+      if (node == null || _twistClients[id]!.host != node.ipAddress) {
+        unawaited(_twistClients.remove(id)?.dispose());
+      }
+    }
   }
 
   void dispose() {
@@ -82,8 +91,12 @@ class ChristieDriver implements ProjectorDriver {
     for (final client in _webClients.values) {
       client.dispose();
     }
+    for (final client in _twistClients.values) {
+      unawaited(client.dispose());
+    }
     _serialClients.clear();
     _webClients.clear();
+    _twistClients.clear();
     _inputLabels.clear();
     _activeKeypadMotion.clear();
     unawaited(_signalUpdates.close());
@@ -117,6 +130,41 @@ class ChristieDriver implements ProjectorDriver {
     if (existing != null && existing.matches(node)) return existing;
     existing?.dispose();
     return _webClients[node.id] = ChristieWebClient(node);
+  }
+
+  ChristieTwist3003Client _twist(ProjectorNode node) {
+    final existing = _twistClients[node.id];
+    if (existing != null && existing.host == node.ipAddress) return existing;
+    if (existing != null) unawaited(existing.dispose());
+    return _twistClients[node.id] = ChristieTwist3003Client(
+      host: node.ipAddress,
+    );
+  }
+
+  /// Queries live signal presence, resolution, refresh rate, and per-cable lock
+  /// state for EVERY installed input on [node] via TCP 3003 `video:getInputInfo`.
+  Future<List<ChristieInputInfo>> readAllInputSignals(
+    ProjectorNode node,
+  ) async {
+    if (_disposed) return const [];
+    try {
+      final list = await _twist(node).getInputInfo();
+      if (list.isNotEmpty) {
+        final existing = _inputLabels[node.id];
+        final mergedLabels = <int, String>{...?existing};
+        for (final info in list) {
+          final current = mergedLabels[info.idx];
+          if (current == null ||
+              ChristieInputInfo.isNumericOnlyLabel(current)) {
+            mergedLabels[info.idx] = info.hardwareLabel;
+          }
+        }
+        _inputLabels[node.id] = mergedLabels;
+      }
+      return list;
+    } catch (_) {
+      return const [];
+    }
   }
 
   @override

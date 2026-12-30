@@ -503,5 +503,29 @@ void main() {
       expect(t['power'], isNull);
       expect(t['errors'], isNull);
     });
+
+    test(
+      'resolves lensThrowRatio from QVX:LNES6 and QVX:LNEI1 fallback',
+      () async {
+        projector.responses.addAll({
+          'QID': 'PT-RQ35K',
+          'QSH': '0',
+          'QVX:LNES6': 'LNES6=ET-D3LEW200',
+        });
+        final (_, t1) = await poll();
+        expect(t1!['lensThrowRatio'], '0.65–0.85:1');
+
+        projector.responses
+          ..clear()
+          ..addAll({
+            'QID': 'PT-RZ31K',
+            'QSH': '0',
+            'QVX:LNES6': 'ER401',
+            'QVX:LNEI1': 'LNEI1=+00003',
+          });
+        final (_, t2) = await poll();
+        expect(t2!['lensThrowRatio'], '1.67–2.41:1');
+      },
+    );
   });
 }

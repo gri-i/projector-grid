@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/keyboard/primary_shortcut.dart';
+import '../providers/christie_panel_provider.dart';
 import '../providers/command_panel_provider.dart';
 import '../providers/panel_search_request_provider.dart';
 import 'common/dialog_parts.dart';
@@ -82,8 +83,15 @@ class _ControlBarState extends ConsumerState<ControlBar> {
     super.dispose();
   }
 
-  bool get _panelHasCards =>
-      ref.read(commandPanelProvider).pages.any((p) => p.cards.isNotEmpty);
+  bool get _panelHasCards {
+    if (ref.read(selectedChristieNodesProvider).isNotEmpty) {
+      return ref
+          .read(christiePanelProvider)
+          .pages
+          .any((p) => p.cards.isNotEmpty);
+    }
+    return ref.read(commandPanelProvider).pages.any((p) => p.cards.isNotEmpty);
+  }
 
   /// Opens the find bar, on the Panel tab; open already, it takes the focus
   /// and selects the query. Nothing in Edit mode or with an empty panel.

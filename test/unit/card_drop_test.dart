@@ -19,15 +19,15 @@ bool _clearOfOthers(List<Rect> block, List<Rect> others) => !block.any(
 
 void main() {
   test('rectsOverlap treats touching edges as free', () {
-    expect(rectsOverlap(_card(0, 0), _card(140, 0)), isFalse);
-    expect(rectsOverlap(_card(0, 0), _card(0, 100)), isFalse);
+    expect(rectsOverlap(_card(0, 0), _card(kCardWidth, 0)), isFalse);
+    expect(rectsOverlap(_card(0, 0), _card(0, kCardHeight)), isFalse);
     expect(
-      rectsOverlap(_card(0, 0), _card(140, 100)),
+      rectsOverlap(_card(0, 0), _card(kCardWidth, kCardHeight)),
       isFalse,
       reason: 'corner',
     );
-    expect(rectsOverlap(_card(0, 0), _card(139, 0)), isTrue);
-    expect(rectsOverlap(_card(0, 0), _card(0, 99)), isTrue);
+    expect(rectsOverlap(_card(0, 0), _card(kCardWidth - 1, 0)), isTrue);
+    expect(rectsOverlap(_card(0, 0), _card(0, kCardHeight - 1)), isTrue);
     expect(rectsOverlap(_card(50, 50), _card(50, 50)), isTrue);
   });
 
@@ -67,7 +67,7 @@ void main() {
         pointer: const Offset(370, 430),
       );
       // Up is the nearest side: 20 px above the other card's top edge.
-      expect(result, const Offset(300, 280));
+      expect(result, Offset(300, 400 - kCardHeight - kCardClearGap));
       expect(_clearOfOthers(_placed(block, result), others), isTrue);
     });
 
@@ -219,7 +219,7 @@ void main() {
       );
       expect(
         clampShiftToCanvas(bounds, const Offset(0, 9000)),
-        const Offset(0, 2800),
+        Offset(0, kCanvasHeight - 100 - kCardHeight),
       );
       // A shift that fits is left alone.
       expect(

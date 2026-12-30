@@ -5,14 +5,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/services/external_links.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../domain/alert_rule.dart';
 import '../../domain/alignment.dart';
 import '../../domain/arrange_rules.dart';
 import '../../domain/card_layout.dart';
+import '../../domain/monitoring_format.dart';
 import '../../domain/projector_node.dart';
 import '../../domain/projector_group.dart';
 import '../../domain/signal_state.dart';
 import '../../domain/test_patterns.dart';
+import '../providers/alerts_provider.dart';
 import '../providers/alignment_provider.dart';
+import '../providers/app_settings_provider.dart';
 import '../providers/arrange_availability_provider.dart';
 import '../providers/selection_provider.dart';
 import 'alert_badge.dart';
@@ -747,7 +751,7 @@ class _CardBody extends StatelessWidget {
     final primary = Theme.of(context).colorScheme.primary;
     return Container(
       key: const ValueKey('card-body'),
-      padding: const EdgeInsets.fromLTRB(8, 2, 8, 5),
+      padding: const EdgeInsets.fromLTRB(8, 3, 8, 5),
       decoration: selected
           ? BoxDecoration(
               gradient: LinearGradient(
@@ -761,9 +765,10 @@ class _CardBody extends StatelessWidget {
             )
           : null,
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.end,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          SizedBox(height: 13, child: _TemperatureLine(node: node)),
+          const Spacer(),
           Row(
             children: [
               Expanded(
@@ -794,6 +799,7 @@ class _CardBody extends StatelessWidget {
               ],
             ],
           ),
+          const SizedBox(height: 3),
           SizedBox(
             height: 15,
             child: Row(
@@ -820,9 +826,156 @@ class _CardBody extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 1),
+          const SizedBox(height: 3),
           SizedBox(height: 14, child: _SignalLine(node: node)),
         ],
+      ),
+    );
+  }
+}
+
+class _TemperatureLine extends ConsumerWidget {
+  const _TemperatureLine({required this.node});
+
+  static final _tempValue = RegExp(
+    r'[-+]?\d+(?:[.,]\d+)?\s*°?\s*[CF]\b',
+    caseSensitive: false,
+  );
+  static final _tempFault = RegExp(
+    r'temperatur|thermal|температур|перегрев|^\s*(?:warning|error):\s*temp\b',
+    caseSensitive: false,
+  );
+
+  final ProjectorNode node;
+
+  static String? _parseReading(String raw) =>
+      _tempValue.firstMatch(raw)?.group(0)?.replaceAll(RegExp(r'\s+'), '');
+
+  static AlertSeverity? _worst(AlertSeverity? a, AlertSeverity? b) {
+    if (a == AlertSeverity.critical || b == AlertSeverity.critical) {
+      return AlertSeverity.critical;
+    }
+    if (a == AlertSeverity.warning || b == AlertSeverity.warning) {
+      return AlertSeverity.warning;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final online =
+        node.connectionStatus == ConnectionStatus.connected ||
+        node.connectionStatus == ConnectionStatus.unprotected;
+    if (!online) return const SizedBox.shrink();
+
+    final intake = _parseReading(node.intakeTemp);
+    final exhaust = _parseReading(node.exhaustTemp);
+    final alarms = node.errors
+        .split(RegExp(r'[;\n]'))
+        .map((item) => item.trim())
+        .where(_tempFault.hasMatch)
+        .toList();
+    if (intake == null && exhaust == null && alarms.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final faultSeverity = alarms.any((a) => a.toLowerCase().contains('error'))
+        ? AlertSeverity.critical
+        : alarms.any((a) => a.toLowerCase().contains('warning'))
+        ? AlertSeverity.warning
+        : null;
+
+    final thresholds = ref.watch(appSettingsProvider.select((s) => s.alerts));
+    final intakeAlert = ref.watch(
+      alertsProvider.select(
+        (alerts) =>
+            alerts[(nodeId: node.id, rule: AlertRule.intakeTemp, item: '')]
+                ?.severity,
+      ),
+    );
+    final exhaustAlert = ref.watch(
+      alertsProvider.select(
+        (alerts) =>
+            alerts[(nodeId: node.id, rule: AlertRule.exhaustTemp, item: '')]
+                ?.severity,
+      ),
+    );
+
+    final intakeSeverity =
+        intakeAlert ?? temperatureBarLevel(node.intakeTemp, thresholds.intake);
+    final exhaustSeverity =
+        exhaustAlert ??
+        temperatureBarLevel(node.exhaustTemp, thresholds.exhaust);
+    final overall = _worst(
+      _worst(intakeSeverity, exhaustSeverity),
+      faultSeverity,
+    );
+
+    final cs = Theme.of(context).colorScheme;
+    final sc = AppStatusColors.of(context);
+    final t = AppText.of(context);
+
+    Color valueColor(AlertSeverity? severity) => switch (severity) {
+      AlertSeverity.critical => cs.error,
+      AlertSeverity.warning => sc.warning,
+      null => t.secondary,
+    };
+
+    final iconColor = switch (overall) {
+      AlertSeverity.critical => cs.error,
+      AlertSeverity.warning => sc.warning,
+      null => t.tertiary,
+    };
+
+    final labelStyle = t.caption.copyWith(
+      fontSize: 10.5,
+      height: 1.15,
+      fontWeight: FontWeight.w500,
+      color: t.tertiary,
+    );
+    TextStyle readingStyle(AlertSeverity? severity) => t.caption.copyWith(
+      fontSize: 10.5,
+      height: 1.15,
+      fontWeight: severity != null ? FontWeight.w700 : FontWeight.w600,
+      color: valueColor(severity),
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    Widget sensor(String prefix, String value, AlertSeverity? severity) =>
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: '$prefix ', style: labelStyle),
+              TextSpan(text: value, style: readingStyle(severity)),
+            ],
+          ),
+          maxLines: 1,
+        );
+
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Row(
+          key: const ValueKey('card-temperature'),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.thermostat, size: 12, color: iconColor),
+            const SizedBox(width: 2),
+            if (intake != null) sensor('In', intake, intakeSeverity),
+            if (intake != null && exhaust != null) const SizedBox(width: 6),
+            if (exhaust != null) sensor('Ex', exhaust, exhaustSeverity),
+            if (intake == null && exhaust == null)
+              Text(
+                faultSeverity == AlertSeverity.critical
+                    ? 'TEMP ERR'
+                    : 'TEMP WARN',
+                maxLines: 1,
+                style: readingStyle(faultSeverity ?? AlertSeverity.warning),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -846,7 +999,10 @@ class _LampDots extends StatelessWidget {
         return Container(
           width: 6,
           height: 6,
-          decoration: BoxDecoration(color: isOn ? sc.warning : offColor, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+            color: isOn ? sc.warning : offColor,
+            shape: BoxShape.circle,
+          ),
         );
       }),
     );

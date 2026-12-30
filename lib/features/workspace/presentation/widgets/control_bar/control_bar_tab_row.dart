@@ -3,10 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../../core/theme/app_theme.dart';
+import '../../../domain/christie_panel.dart';
 import '../../../domain/command_panel_edit.dart';
 import '../../../domain/panel_edit_rules.dart';
+import '../../providers/christie_panel_provider.dart';
 import '../../providers/command_panel_provider.dart';
 import '../../providers/panel_file_provider.dart';
+import '../common/confirm_dialog.dart';
 import '../common/ring_focus.dart';
 import '../common/segmented_tabs.dart';
 import '../custom_tooltip.dart';
@@ -16,6 +19,7 @@ import '../panel/panel_file_commands.dart';
 import '../panel/panel_icon_data.dart';
 import '../panel/panel_import_dialog.dart'
     show kPanelExportIcon, kPanelImportIcon;
+import 'christie_library_dialog.dart';
 import 'control_bar_parts.dart';
 import 'panel_menu.dart';
 
@@ -200,6 +204,8 @@ class _PanelMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isChristie = ref.watch(selectedChristieNodesProvider).isNotEmpty;
+    if (isChristie) return _buildChristieMenu(context, ref);
     final panel = ref.watch(commandPanelProvider);
     final page = panel.currentPage;
     final hasCards = page.cards.isNotEmpty;
@@ -338,6 +344,154 @@ class _PanelMenu extends ConsumerWidget {
           onPressed: fileBusy || panel.isBlank ? null : exportPanel,
         ),
         const PanelMenuDivider(),
+        PanelMenuRow(
+          id: 'delete-page',
+          icon: Icons.delete_outline,
+          label: 'Delete Page',
+          destructive: true,
+          onPressed: panel.pages.length > 1 ? deletePageCommand : null,
+        ),
+      ],
+      buttonBuilder: (context, state) => PanelRoundButton(
+        key: state.key,
+        icon: Icons.more_vert,
+        tooltip: 'Panel menu',
+        showTooltip: !state.open,
+        active: state.open,
+        focusNode: state.focusNode,
+        onPressed: state.onPressed,
+      ),
+    );
+  }
+
+  Widget _buildChristieMenu(BuildContext context, WidgetRef ref) {
+    final panel = ref.watch(christiePanelProvider);
+    final page = panel.currentPage;
+    final hasCards = page.cards.isNotEmpty;
+    final canSearch =
+        !editing &&
+        onSearch != null &&
+        panel.pages.any((p) => p.cards.isNotEmpty);
+    final mac = defaultTargetPlatform == TargetPlatform.macOS;
+    final notifier = ref.read(christiePanelProvider.notifier);
+
+    void fold(bool collapsed) {
+      notifier.edit(
+        (p) => setAllChristieCollapsed(p, p.currentPage.id, collapsed),
+      );
+      onCommand();
+    }
+
+    Future<void> newPage() async {
+      onCommand();
+      final name = await showPageNameDialog(
+        context,
+        title: 'New Page',
+        actionLabel: 'Create page',
+      );
+      if (name != null) notifier.edit((p) => addChristiePage(p, name));
+    }
+
+    Future<void> renamePageCommand() async {
+      onCommand();
+      final name = await showPageNameDialog(
+        context,
+        title: 'Rename Page',
+        actionLabel: 'Rename',
+        initial: page.name,
+      );
+      if (name != null && name != page.name) {
+        notifier.edit((p) => renameChristiePage(p, page.id, name));
+      }
+    }
+
+    Future<void> deletePageCommand() async {
+      onCommand();
+      if (page.cards.isNotEmpty) {
+        final confirmed = await confirmDestructive(
+          context,
+          title: 'Delete "${page.name}"?',
+          subtitle:
+              'This removes the page and its ${page.cards.length} '
+              '${page.cards.length == 1 ? 'card' : 'cards'} from the Christie panel.',
+          confirmLabel: 'Delete',
+        );
+        if (!confirmed) return;
+      }
+      notifier.edit((p) => deleteChristiePage(p, page.id));
+    }
+
+    Future<void> resetDefault() async {
+      onCommand();
+      final confirmed = await confirmDestructive(
+        context,
+        title: 'Reset Christie panel?',
+        subtitle: 'Restores the default Light, Projector menus, and Device & network cards.',
+        confirmLabel: 'Reset',
+      );
+      if (confirmed) notifier.resetToDefault();
+    }
+
+    return PanelMenu(
+      keyPrefix: 'panel-menu',
+      buttonFocusNode: buttonFocusNode,
+      firstFocusId: 'edit',
+      entries: [
+        PanelMenuRow(
+          id: 'edit',
+          icon: editing ? Icons.check : Icons.edit_note,
+          label: editing ? 'Done Editing' : 'Edit Panel',
+          onPressed: onEdit,
+        ),
+        PanelMenuRow(
+          id: 'add-command',
+          icon: Icons.library_add_outlined,
+          label: 'Add Command...',
+          onPressed: () {
+            onCommand();
+            showChristieCommandLibrary(context);
+          },
+        ),
+        const PanelMenuDivider(),
+        PanelMenuRow(
+          id: 'search',
+          icon: Icons.search,
+          label: 'Search Panel',
+          shortcut: mac ? 'Cmd+F' : 'Ctrl+F',
+          onPressed: canSearch ? onSearch : null,
+        ),
+        PanelMenuRow(
+          id: 'collapse',
+          icon: Icons.unfold_less,
+          label: 'Collapse All',
+          onPressed: hasCards ? () => fold(true) : null,
+        ),
+        PanelMenuRow(
+          id: 'expand',
+          icon: Icons.unfold_more,
+          label: 'Expand All',
+          onPressed: hasCards ? () => fold(false) : null,
+        ),
+        const PanelMenuDivider(),
+        PanelMenuRow(
+          id: 'new-page',
+          icon: Icons.add_box_outlined,
+          label: 'New Page...',
+          onPressed: newPage,
+        ),
+        PanelMenuRow(
+          id: 'rename-page',
+          icon: Icons.edit_outlined,
+          label: 'Rename Page...',
+          onPressed: renamePageCommand,
+        ),
+        const PanelMenuDivider(),
+        PanelMenuRow(
+          id: 'reset-default',
+          icon: Icons.restart_alt,
+          label: 'Reset to Default...',
+          onPressed: resetDefault,
+        ),
         PanelMenuRow(
           id: 'delete-page',
           icon: Icons.delete_outline,

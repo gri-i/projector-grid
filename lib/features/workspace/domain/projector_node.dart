@@ -1,6 +1,7 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import '../../../core/services/panasonic_model.dart';
+import 'christie_twist_document.dart';
 import 'free_grid_curves.dart';
 
 part 'projector_node.freezed.dart';
@@ -123,5 +124,14 @@ abstract class ProjectorNode with _$ProjectorNode {
     /// (the projector holds only the dense table they make). Saved with the
     /// project, written when a Store goes through, kept out of undo.
     FreeGridCurves? freeGridCurves,
+
+    /// Saved Christie Twist RBF control grid for this projector. Saved with
+    /// the `.pgrid` project, kept out of layout undo.
+    ChristieTwistGrid? christieWarp,
+
+    /// User-defined aliases for Christie input ports (keyed by firmware `SIN`
+    /// index, e.g. `{1: 'Main Watchout', 2: 'Backup'}`). Saved with `.pgrid`,
+    /// kept out of layout undo.
+    @Default(<int, String>{}) Map<int, String> christieInputLabels,
   }) = _ProjectorNode;
 }

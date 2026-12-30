@@ -275,6 +275,13 @@ Uint8List buildReadFrame(int type, {required bool top}) => Uint8List.fromList([
 Uint8List buildSaveFrame(WarpSlot slot) =>
     Uint8List.fromList([0x02, 0x00, 0xAA, slot.saveByte, 0x03]);
 
+/// MODEL INFO: asks the projector's warp subsystem for its 2-byte binary model
+/// and panel id (`02 00 85 <id> <panel> 03`), used when `QVX:MIDS1` returns an
+/// unmapped legacy id (e.g. PT-RZ31K answering `MIDS1=0001:00:26` while
+/// binary model info returns `02 00 85 5B 26 03` -> `5b_00_26`).
+Uint8List buildModelInfoFrame() =>
+    Uint8List.fromList([0x02, 0x00, 0x85, 0x03]);
+
 /// One packet of a READ reply.
 class WarpReadReply {
   const WarpReadReply({

@@ -151,6 +151,8 @@ void main() {
     test('the reply prefix and letter case do not matter', () {
       expect(warpModelIdFromBinaryModelInfo('01020185 5a 28 03'), '5a_00_28');
       expect(warpModelIdFromBinaryModelInfo('0201855c4803'), '5c_00_48');
+      expect(warpModelIdFromBinaryModelInfo('010200855B2603'), '5b_00_26');
+      expect(warpModelIdFromBinaryModelInfo('01020085582203'), '58_00_22');
     });
 
     test('the ids are only lower-cased, never converted', () {
@@ -189,6 +191,8 @@ void main() {
       'RS30K': '5b_00_22',
       'RQ13K': '5a_00_28',
       'RQ32K': '5c_00_28',
+      'DS20K2': '58_00_22',
+      'DZ21K2': '58_00_26',
     };
     // Every way a name is written: region, body colour, lens, install variant.
     List<String> written(String name) => [
@@ -268,6 +272,16 @@ void main() {
       expect(idFor('MIDS1=0028:00:26', null), '001c_00_26');
       // Also when its id is not in the table.
       expect(idFor('MIDS1=0999:00:26', 'PT-RZ770'), isNull);
+      // Unless the projector's binary model info resolves the row directly
+      // (e.g. PT-RZ31K answering MIDS1=0001:00:26 and 02 00 85 5B 26 03).
+      expect(
+        warpModelCapsFor(
+          mids: 'MIDS1=0001:00:26',
+          qid: 'RZ31K',
+          binaryModelInfo: '010200855B2603',
+        )?.id,
+        '5b_00_26',
+      );
     });
 
     test('the models that share an id get the panel of their name', () {

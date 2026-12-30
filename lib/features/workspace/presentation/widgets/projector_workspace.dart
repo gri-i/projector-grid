@@ -32,6 +32,7 @@ import 'brightness_control_dialog.dart';
 import 'christie_controls.dart';
 import 'edge_blending/edge_blending_dialog.dart';
 import 'geometry_correction_dialog.dart';
+import 'twist_editor_dialog.dart';
 import 'manage_groups_dialog.dart';
 import 'remote_preview_dialog.dart';
 import 'quick_status_popover.dart';
@@ -1438,16 +1439,40 @@ class _ProjectorWorkspaceState extends ConsumerState<ProjectorWorkspace>
                                                 );
                                               },
                                               onGeometryCorrection: () {
+                                                final selectedIds = ref.read(
+                                                  selectionProvider,
+                                                );
+                                                final christieTargets =
+                                                    selectedIds.contains(
+                                                      node.id,
+                                                    )
+                                                    ? nodes
+                                                          .where(
+                                                            (n) =>
+                                                                selectedIds
+                                                                    .contains(
+                                                                      n.id,
+                                                                    ) &&
+                                                                n.brand ==
+                                                                    ProjectorBrand
+                                                                        .christie,
+                                                          )
+                                                          .toList()
+                                                    : <ProjectorNode>[node];
                                                 showDialog(
                                                   context: context,
                                                   builder: (_) =>
                                                       node.brand ==
                                                           ProjectorBrand
                                                               .christie
-                                                      ? ChristieMenuDialog(
+                                                      ? ChristieWarpDialog(
                                                           node: node,
-                                                          code: 'MMM+GEOM',
-                                                          title: 'Geometry',
+                                                          nodes:
+                                                              christieTargets
+                                                                      .length >
+                                                                  1
+                                                              ? christieTargets
+                                                              : null,
                                                         )
                                                       : GeometryCorrectionDialog(
                                                           node: node,
